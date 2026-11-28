@@ -96,7 +96,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(['/bot/arquivos', '/admin/bot/arquivos'], express.json({ limit: '12mb' }));
 // The WhatsApp webhook keeps the raw body so it can be forwarded byte-for-byte
 // to n8n (src/automacoes.js).
-app.use(['/api/webhooks/whatsapp', '/api/central/mensagem'], express.json({
+app.use(['/api/webhooks/whatsapp', '/api/central/mensagem', '/api/meta/whatsapp'], express.json({
   limit: '5mb',
   verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); },
 }));

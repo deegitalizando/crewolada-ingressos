@@ -362,20 +362,105 @@
       <% } %>
 
       <% if (aba === 'config') { %>
+        <% const mw = central.meta || {}; %>
         <div id="central" class="rule" style="border-color:var(--accent)">
-          <h3 style="margin-top:0">Robô da Crewolada na central (WhatsApp oficial)</h3>
-          <p class="hint" style="margin-top:0">As mensagens do WhatsApp oficial chegam na central de atendimento (<a href="https://crewolada.com/bot" target="_blank" rel="noopener" style="color:var(--accent)">crewolada.com/bot</a>), que entrega cada uma a este robô. Ele envia o ingresso para quem pede (links com QR Code e PDF, e reenvia por e-mail) e responde as demais com as informações da festa (no máximo 1 vez a cada 12 h por pessoa; depois a equipe responde pela central).</p>
-          <p class="hint">1. Na central, em <strong>Robô</strong>, cole este endereço e gere a chave:</p>
-          <div class="linkbox"><code><%= central.urlRobo %></code><button type="button" class="small-btn btn-secondary" data-copy="<%= central.urlRobo %>">Copiar</button></div>
-          <form method="POST" action="/admin/automacoes/central" class="form">
+          <h3 style="margin-top:0">Robô da Crewolada no WhatsApp oficial</h3>
+          <p class="hint" style="margin-top:0">A Meta entrega as mensagens do número da Crewolada direto neste site, e o robô responde: envia o ingresso para quem pede (links com QR Code e PDF, e reenvia por e-mail) e responde as demais com as informações da festa (no máximo 1 vez a cada 12 h por pessoa; depois a equipe responde pelo app WhatsApp Business no celular).</p>
+          <% if (mw.pronto) { %>
+            <p><strong style="color:#22c55e">✅ Conectado</strong> · número <code><%= mw.phoneNumberId %></code> · conta <code><%= mw.wabaId %></code><%= mw.webhookLigadoEm ? ' · webhook ligado em ' + fmt(mw.webhookLigadoEm) : ' · webhook ainda não ligado' %><%= mw.ultimaMensagemEm ? ' · última mensagem ' + fmt(mw.ultimaMensagemEm) : '' %></p>
+          <% } else if (mw.temToken && !mw.temSecret) { %>
+            <p class="hint">⚠️ Falta a chave secreta do app no servidor (<code>META_APP_SECRET</code>) para receber mensagens com segurança.</p>
+          <% } %>
+          <% if (mw.conectar) { %>
+            <p class="hint"><strong>1. Conectar WhatsApp</strong> — abre a janela da Meta: entre com o Facebook, escolha o número e, se ele já está no app WhatsApp Business, leia o QR code no celular. Só isso.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="small-btn" data-es-conectar="1" style="padding:12px 16px">Já uso o WhatsApp Business no celular (QR code)</button>
+              <button type="button" class="small-btn btn-secondary" data-es-conectar="0" style="padding:12px 16px">Usar um número novo</button>
+            </div>
+            <p class="hint" id="es-status"></p>
+            <script>
+              (function () {
+                var cfg = { appId: <%- JSON.stringify(mw.conectar.appId) %>, configId: <%- JSON.stringify(mw.conectar.configId) %> };
+                var sessao = {};
+                var st = document.getElementById('es-status');
+                window.addEventListener('message', function (e) {
+                  if (!String(e.origin).endsWith('facebook.com')) return;
+                  try {
+                    var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+                    if (!d || d.type !== 'WA_EMBEDDED_SIGNUP') return;
+                    if (String(d.event).indexOf('FINISH') === 0) {
+                      sessao.phoneId = d.data && d.data.phone_number_id;
+                      sessao.wabaId = d.data && d.data.waba_id;
+                      if (d.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') sessao.coexistencia = true;
+                    }
+                  } catch (_) {}
+                });
+                function sdk(cb) {
+                  if (window.FB) return cb();
+                  window.fbAsyncInit = function () { FB.init({ appId: cfg.appId, autoLogAppEvents: true, xfbml: false, version: 'v21.0' }); cb(); };
+                  var s = document.createElement('script'); s.src = 'https://connect.facebook.net/pt_BR/sdk.js'; s.async = true; s.crossOrigin = 'anonymous'; document.body.appendChild(s);
+                }
+                document.querySelectorAll('[data-es-conectar]').forEach(function (b) {
+                  b.addEventListener('click', function () {
+                    var coex = b.getAttribute('data-es-conectar') === '1';
+                    sessao = { coexistencia: coex };
+                    st.textContent = 'Siga as etapas na janela da Meta…';
+                    sdk(function () {
+                      FB.login(function (resp) {
+                        var code = resp && resp.authResponse && resp.authResponse.code;
+                        if (!code) { st.textContent = 'A janela da Meta foi fechada sem concluir.'; return; }
+                        setTimeout(function () {
+                          if (!sessao.phoneId || !sessao.wabaId) { st.textContent = 'A Meta não informou o número escolhido. Tente de novo.'; return; }
+                          st.textContent = 'Conectando…';
+                          fetch('/admin/automacoes/meta/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+                            body: JSON.stringify({ code: code, phoneId: sessao.phoneId, wabaId: sessao.wabaId, coexistencia: !!sessao.coexistencia }) })
+                            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                            .then(function (x) {
+                              if (!x.ok) { st.textContent = '❌ ' + (x.j.error || 'Não foi possível conectar'); return; }
+                              st.textContent = '✅ Conectado' + (x.j.numero ? ': ' + x.j.numero : '') + '. O robô já está atendendo.';
+                              setTimeout(function () { location.reload(); }, 1500);
+                            })
+                            .catch(function () { st.textContent = '❌ Sem conexão com o site.'; });
+                        }, 1200);
+                      }, { config_id: cfg.configId, response_type: 'code', override_default_response_type: true,
+                           extras: { setup: {}, featureType: coex ? 'whatsapp_business_app_onboarding' : '', sessionInfoVersion: '3' } });
+                    });
+                  });
+                });
+              })();
+            </script>
+          <% } else { %>
+            <p class="hint">O botão “Conectar WhatsApp” aparece quando o servidor tiver <code>META_APP_ID</code>, <code>META_APP_SECRET</code> e <code>META_ES_CONFIG_ID</code> (configuração única, feita uma vez).</p>
+          <% } %>
+          <form method="POST" action="/admin/automacoes/central" class="form" style="margin-top:10px">
             <label class="switch"><input type="checkbox" name="ativo" <%= central.ativo ? 'checked' : '' %> /> Robô ligado</label>
-            <label>2. Chave da central (começa com deeg_) <%= central.temChave ? '(salva: ' + central.chaveMask + ')' : '' %><input name="apiKey" type="password" autocomplete="off" placeholder="<%= central.temChave ? 'deixe vazio para manter' : 'deeg_...' %>" /></label>
-            <label>Endereço da API da central<input name="apiUrl" value="<%= central.apiUrl %>" /></label>
+            <input type="hidden" name="apiUrl" value="<%= central.apiUrl %>" />
             <button type="submit">Salvar robô</button>
           </form>
-          <p class="hint" style="margin-top:14px">3. Quem escreveu há mais de 24 h só pode receber <strong>modelos aprovados</strong> pela Meta. Crie os dois modelos da Crewolada (uma vez) e espere ficarem <strong>APPROVED</strong>:</p>
+          <% if (mw.temToken && mw.wabaId) { %>
+            <form method="POST" action="/admin/automacoes/meta/webhook" style="margin-top:8px"><button class="btn-secondary">Religar webhook da Crewolada na Meta</button></form>
+          <% } %>
+          <details style="margin-top:10px"><summary>Conexão manual (só se o botão não funcionar)</summary>
+            <form method="POST" action="/admin/automacoes/meta" class="form">
+              <label>ID do número (Phone number ID)<input name="phoneNumberId" value="<%= mw.phoneNumberId || '' %>" /></label>
+              <label>ID da conta do WhatsApp (WABA ID)<input name="wabaId" value="<%= mw.wabaId || '' %>" /></label>
+              <label>Token permanente <%= mw.temToken ? '(salvo' + (mw.tokenNoEnv ? ' no servidor' : '') + ')' : '' %><input name="token" type="password" autocomplete="off" placeholder="<%= mw.temToken ? 'deixe vazio para manter' : 'EAA...' %>" /></label>
+              <label>Chave secreta do app <%= mw.temSecret ? '(salva' + (mw.secretNoEnv ? ' no servidor' : '') + ')' : '' %><input name="appSecret" type="password" autocomplete="off" placeholder="<%= mw.temSecret ? 'deixe vazio para manter' : '32 caracteres' %>" /></label>
+              <button type="submit">Salvar</button>
+            </form>
+            <p class="hint">Endereço que recebe as mensagens: <code><%= mw.urlWebhook %></code></p>
+          </details>
+          <details style="margin-top:6px"><summary>Modo antigo: via central de atendimento</summary>
+            <form method="POST" action="/admin/automacoes/central" class="form">
+              <input type="hidden" name="ativo" value="<%= central.ativo ? 'on' : '' %>" />
+              <label>Chave da central (deeg_) <%= central.temChave ? '(salva: ' + central.chaveMask + ')' : '' %><input name="apiKey" type="password" autocomplete="off" placeholder="<%= central.temChave ? 'deixe vazio para manter' : 'deeg_...' %>" /></label>
+              <label>Endereço da API da central<input name="apiUrl" value="<%= central.apiUrl %>" /></label>
+              <button type="submit" class="btn-secondary">Salvar modo antigo</button>
+            </form>
+          </details>
+          <p class="hint" style="margin-top:14px">2. Quem escreveu há mais de 24 h só pode receber <strong>modelos aprovados</strong> pela Meta. Crie os dois modelos da Crewolada (uma vez) e espere ficarem <strong>APPROVED</strong>:</p>
           <form method="POST" action="/admin/automacoes/central/modelos"><button class="btn-secondary">Criar / ver modelos na Meta</button></form>
-          <p class="hint" style="margin-top:14px">4. Responder quem ficou esperando (a central reentrega ao robô as conversas cuja última mensagem é do cliente):</p>
+          <p class="hint" style="margin-top:14px">Modo antigo: responder quem ficou esperando (a central reentrega ao robô as conversas cuja última mensagem é do cliente):</p>
           <form method="POST" action="/admin/automacoes/central/pendentes" class="form" style="flex-direction:row;gap:8px;align-items:flex-end" onsubmit="return confirm('Responder agora todas as conversas sem resposta desse período?')">
             <label style="flex:1">Conversas dos últimos (dias)<input type="number" name="dias" min="1" max="30" value="7" /></label>
             <button class="small-btn" style="padding:12px 16px">Responder pendentes</button>

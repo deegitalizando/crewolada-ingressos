@@ -3,6 +3,7 @@ const axios = require('axios');
 const store = require('./store');
 const { EVENTS, currentEvent, getEventById, orderEventId, eventForOrder } = require('./event');
 const { notifyOrderApproved } = require('./n8n');
+const metaWa = require('./metaWa');
 
 // ---------------------------------------------------------------------------
 // Robô da Crewolada na central de atendimento (WhatsApp oficial da Meta).
@@ -140,14 +141,30 @@ function textoFesta(nome, deps) {
 
 // ---------------------------------------------------------------- send
 
+// Prefers the Crewolada's own channel with Meta (src/metaWa.js); the central is only a fallback.
+const meta = () => metaWa.getMeta(store.load());
+
 async function enviar(c, to, text) {
+  const m = meta();
+  if (metaWa.podeEnviar(m)) return metaWa.enviarTexto(m, to, text);
   await axios.post(c.apiUrl, { to, text }, { headers: { Authorization: `Bearer ${c.apiKey}` }, timeout: 20000 });
 }
 
 // Approved template (outside the 24 h window). `preview` is the filled text kept in the central's history.
 async function enviarModelo(c, to, modelo, params) {
+  const m = meta();
+  if (metaWa.podeEnviar(m)) return metaWa.enviarModelo(m, to, modelo.name, params);
   const preview = params.reduce((t, p, i) => t.replace(`{{${i + 1}}}`, p), modelo.body);
   await axios.post(c.apiUrl, { to, text: preview, template: { name: modelo.name, language: 'pt_BR', params } }, { headers: { Authorization: `Bearer ${c.apiKey}` }, timeout: 20000 });
+}
+
+const temCanal = (c) => metaWa.podeEnviar(meta()) || Boolean(c.apiKey);
+
+/** Entry point for a received message (from Meta directly or from the central): de-duplicates, then answers. */
+async function receber(ev) {
+  const id = ev.messageId || `${ev.from}:${ev.timestamp}`;
+  const novo = await mutate((x) => { if (x.vistos.includes(id)) return false; x.vistos.push(id); return true; });
+  if (novo) await processar(ev);
 }
 
 let deps = {};
@@ -155,7 +172,7 @@ let deps = {};
 async function processar(ev) {
   const db = store.load();
   const c = getCentral(db);
-  if (!c.ativo || !c.apiKey) return;
+  if (!c.ativo || !temCanal(c)) return;
   const texto = String(ev.text || '');
   const t = norm(texto);
   const to = ev.conversationId || ev.from;
@@ -228,6 +245,7 @@ function resumo(db) {
     chaveMask: c.apiKey ? `deeg_••••${c.apiKey.slice(-4)}` : '',
     urlRobo: `${baseUrl()}/api/central/mensagem`,
     log: c.log.slice(0, 50),
+    meta: metaWa.resumo(db),
   };
 }
 
@@ -246,10 +264,7 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
     const ev = req.body || {};
     res.json({ ok: true }); // answer the central fast; the reply goes through its API
     if (ev.event !== 'message' || !ev.from) return;
-    const id = ev.messageId || `${ev.from}:${ev.timestamp}`;
-    mutate((x) => { if (x.vistos.includes(id)) return false; x.vistos.push(id); return true; })
-      .then((novo) => { if (novo) return processar(ev); return null; })
-      .catch((err) => console.error('[central] erro:', err.message));
+    receber(ev).catch((err) => console.error('[central] erro:', err.message));
   });
 
   app.post('/admin/automacoes/central', requireAdminAuth, async (req, res) => {
@@ -258,9 +273,56 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
       const url = String(req.body.apiUrl || '').trim();
       if (/^https:\/\/.+\/api\/v1\/messages$/.test(url)) raw.apiUrl = url;
       const key = String(req.body.apiKey || '').trim();
-      if (/^deeg_\w{10,}$/.test(key)) raw.apiKey = key;
+      if (/^deeg_[A-Za-z0-9_-]{10,}$/.test(key)) raw.apiKey = key;
     });
     res.redirect('/admin/automacoes?aba=config&msg=' + encodeURIComponent('Robô da central salvo.') + '#central');
+  });
+
+  // ---- Canal próprio com a Meta (independente da central) ----
+  metaWa.registerMetaRoutes(app, { onMessage: receber });
+
+  // "Conectar WhatsApp": recebe o código do Cadastro incorporado da Meta e conclui sozinho.
+  app.post('/admin/automacoes/meta/conectar', requireAdminAuth, async (req, res) => {
+    if (!metaWa.conectarConfig()) return res.status(400).json({ error: 'O servidor ainda não tem META_APP_ID, META_APP_SECRET e META_ES_CONFIG_ID.' });
+    try {
+      const info = await metaWa.concluirConexao({
+        code: String(req.body.code || ''),
+        phoneId: req.body.phoneId,
+        wabaId: req.body.wabaId,
+        coexistencia: Boolean(req.body.coexistencia),
+      });
+      await mutate((c, raw) => { raw.ativo = true; });
+      return res.json({ ok: true, ...info });
+    } catch (err) {
+      return res.status(400).json({ error: metaWa.erroMeta(err) });
+    }
+  });
+
+  // Alternativa manual (IDs e, se quiser, token/segredo colados pelo administrador).
+  app.post('/admin/automacoes/meta', requireAdminAuth, async (req, res) => {
+    await metaWa.salvar((raw) => {
+      const phone = digits(req.body.phoneNumberId);
+      const waba = digits(req.body.wabaId);
+      if (phone.length >= 6) raw.phoneNumberId = phone;
+      if (waba.length >= 6) raw.wabaId = waba;
+      const token = String(req.body.token || '').trim();
+      if (token.length > 20) raw.token = token;
+      const secret = String(req.body.appSecret || '').trim();
+      if (/^[a-f0-9]{32}$/i.test(secret)) raw.appSecret = secret;
+    });
+    return voltar(res, 'msg', 'WhatsApp oficial (Meta) salvo.');
+  });
+
+  app.post('/admin/automacoes/meta/webhook', requireAdminAuth, async (req, res) => {
+    const m = metaWa.getMeta(store.load());
+    if (!metaWa.podeEnviar(m) || !m.wabaId) return voltar(res, 'erro', 'Conecte o WhatsApp primeiro.');
+    try {
+      await metaWa.ligarWebhook(m);
+      const apps = await metaWa.verWebhook(m).catch(() => []);
+      return voltar(res, 'msg', `Webhook da Crewolada ligado: as mensagens chegam direto em ${m.wabaId ? 'crewolada.com' : ''}/api/meta/whatsapp. ${apps.map((a) => `${a.app}: ${a.url}`).join(' · ')}`);
+    } catch (err) {
+      return voltar(res, 'erro', `A Meta não aceitou: ${metaWa.erroMeta(err)}`);
+    }
   });
 
   const erroDe = (err) => (err.response && err.response.data && err.response.data.error) || err.message;
@@ -268,8 +330,24 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
 
   // Creates the two Crewolada templates in the Meta account (through the central) and shows their status.
   app.post('/admin/automacoes/central/modelos', requireAdminAuth, async (req, res) => {
+    const m = metaWa.getMeta(store.load());
+    if (metaWa.podeEnviar(m) && m.wabaId) {
+      try {
+        const existentes = new Map((await metaWa.listarModelos(m)).map((tp) => [tp.name, tp.status]));
+        const status = [];
+        for (const md of Object.values(MODELOS)) {
+          if (!existentes.has(md.name)) {
+            await metaWa.criarModelo(m, md);
+            status.push(`${md.name}: enviado para aprovação`);
+          } else status.push(`${md.name}: ${existentes.get(md.name)}`);
+        }
+        return voltar(res, 'msg', `Modelos: ${status.join(' · ')}. A aprovação da Meta costuma levar de minutos a algumas horas (APPROVED = aprovado).`);
+      } catch (err) {
+        return voltar(res, 'erro', `Não consegui criar/ver os modelos: ${metaWa.erroMeta(err)}`);
+      }
+    }
     const c = getCentral(store.load());
-    if (!c.apiKey) return voltar(res, 'erro', 'Salve a chave da central primeiro.');
+    if (!c.apiKey) return voltar(res, 'erro', 'Conecte o WhatsApp primeiro.');
     const h = { headers: { Authorization: `Bearer ${c.apiKey}` }, timeout: 30000 };
     try {
       const { data } = await axios.get(`${apiBase(c)}/api/v1/templates`, h);
@@ -303,14 +381,14 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
   app.post('/admin/automacoes/central/testar', requireAdminAuth, async (req, res) => {
     const c = getCentral(store.load());
     const numero = digits(req.body.numero);
-    if (!c.apiKey || numero.length < 10) return res.redirect('/admin/automacoes?aba=config&erro=' + encodeURIComponent('Salve a chave e informe um número com DDD.') + '#central');
+    if (!temCanal(c) || numero.length < 10) return res.redirect('/admin/automacoes?aba=config&erro=' + encodeURIComponent('Salve a chave e informe um número com DDD.') + '#central');
     const to = numero.length <= 11 ? `55${numero}` : numero;
     try {
-      await enviar(c, to, 'Teste do robô da Crewolada pela central ✅');
+      await enviar(c, to, 'Teste do robô da Crewolada ✅');
       return res.redirect('/admin/automacoes?aba=config&msg=' + encodeURIComponent(`Mensagem de teste enviada para ${to}.`) + '#central');
     } catch (err) {
-      const msg = (err.response && err.response.data && err.response.data.error) || err.message;
-      return res.redirect('/admin/automacoes?aba=config&erro=' + encodeURIComponent(`A central recusou: ${msg}. (Fora da janela de 24 h a Meta só aceita modelos aprovados: mande antes um "oi" desse número para a Crewolada.)`) + '#central');
+      const msg = metaWa.erroMeta(err);
+      return res.redirect('/admin/automacoes?aba=config&erro=' + encodeURIComponent(`Não foi enviada: ${msg}. (Fora da janela de 24 h a Meta só aceita modelos aprovados: mande antes um "oi" desse número para a Crewolada.)`) + '#central');
     }
   });
 }
