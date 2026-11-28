@@ -84,6 +84,14 @@ async function enviarModelo(m, to, nome, params) {
   }, auth(m));
 }
 
+/** Marca a mensagem como lida e mostra "digitando…" para o cliente enquanto a resposta é preparada. */
+async function digitando(m, messageId) {
+  if (!podeEnviar(m) || !/^wamid\./.test(String(messageId || ''))) return;
+  await axios.post(`${GRAPH}/${VERSAO}/${m.phoneNumberId}/messages`, {
+    messaging_product: 'whatsapp', status: 'read', message_id: messageId, typing_indicator: { type: 'text' },
+  }, auth(m)).catch(() => {});
+}
+
 // ---------------------------------------------------------------- modelos
 
 async function listarModelos(m) {
@@ -243,6 +251,6 @@ function resumo(db) {
 
 module.exports = {
   conectarConfig, concluirConexao,
-  getMeta, podeEnviar, podeReceber, salvar, enviarTexto, enviarModelo, listarModelos, criarModelo,
+  getMeta, podeEnviar, podeReceber, salvar, enviarTexto, digitando, enviarModelo, listarModelos, criarModelo,
   ligarWebhook, verWebhook, registerMetaRoutes, resumo, erroMeta, _internals: { eventosDe, assinaturaOk },
 };

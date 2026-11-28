@@ -120,6 +120,11 @@ function textoIngressos(achados, nome) {
   return linhas.join('\n');
 }
 
+function textoMusica(nome) {
+  const preco = Number(process.env.MUSICA_PRECO || 10);
+  return `${primeiroNome(nome) ? primeiroNome(nome) + ', u' : 'U'}ma novidade pra deixar a festa ainda mais sua 🎶 Você pode criar uma *música personalizada com IA*, com o seu nome e a sua história, por ${brl(preco)}: ${baseUrl()}/criesuamusica\n\nQuer que eu te explique como funciona?`;
+}
+
 // ---------------------------------------------------------------- party info
 
 function textoFesta(nome, deps) {
@@ -187,6 +192,8 @@ async function processar(ev) {
   let pediuGenerica = true;
 
   try {
+    // "digitando…" right away, so the person sees the answer is coming.
+    metaWa.digitando(meta(), ev.messageId);
     // Someone from the team answered from the phone app a moment ago: the bot stays quiet in this chat.
     if (davi.pausado(db, ev.from)) {
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'equipe atendendo pelo celular (Davi pausado)' });
@@ -203,7 +210,9 @@ async function processar(ev) {
         } else {
           const txt = textoIngressos(achados, nome);
           await enviar(c, to, txt);
-          davi.anotar(ev.from, texto, txt);
+          const musica = textoMusica(nome);
+          await enviar(c, to, musica).catch((err) => console.error('[central] oferta da música falhou:', err.message));
+          davi.anotar(ev.from, texto, `${txt}\n\n${musica}`);
         }
         // The PDF also goes by e-mail (the n8n flow; e-mail only).
         achados.forEach((a) => notifyOrderApproved(a.order, a.tickets, { origin: 'reenvio', channel: 'email', to: a.to || null })
@@ -239,6 +248,10 @@ async function processar(ev) {
         await registrar({ de: ev.from, nome: ev.name, texto, acao: 'Davi respondeu', resposta: resposta.slice(0, 300) });
         return;
       }
+      // Davi failed: never leave the person without an answer (ignores the 12 h limit).
+      await enviar(c, to, textoFesta(ev.name, deps));
+      await registrar({ de: ev.from, nome: ev.name, texto, acao: 'informações da festa (Davi indisponível)' });
+      return;
     }
     // General message: the party info, once every 12 h per person (then a human answers).
     const ultima = Date.parse(c.genericas[ev.from] || 0) || 0;

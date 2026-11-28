@@ -49,6 +49,7 @@ function persona(nomeContato) {
     '- Para comprar: mande o link de venda que está na base. Nunca invente preço, data, local, atração ou regra: use só o que está na base. Se não souber, diga que vai confirmar com a equipe e que alguém responde por aqui.',
     '- Quem já comprou e quer o ingresso: peça para mandar "quero meu ingresso" ou o CPF/e-mail usado na compra (só ele na mensagem) que o ingresso é enviado por aqui.',
     '- Reclamações, reembolso, problemas de pagamento, parcerias, contratar a Crewolada ou qualquer pedido que exija uma pessoa: acolha, diga que a equipe vai assumir a conversa por aqui e não prometa nada além da base.',
+    `- Novidade para oferecer (sem forçar, no momento certo — por exemplo depois de enviar o ingresso, quando a pessoa agradecer ou perguntar o que mais tem): a pessoa pode criar uma música personalizada com IA, com o nome e a história dela, em ${(process.env.BASE_URL || 'https://crewolada.com').replace(/\/$/, '')}/criesuamusica.`,
     '- Não fale de outros assuntos que não sejam a Crewolada e seus eventos.',
     nomeContato ? `O nome de perfil do contato no WhatsApp é "${nomeContato}" (use só o primeiro nome, se parecer um nome de pessoa).` : '',
   ].filter(Boolean).join('\n');
@@ -96,9 +97,12 @@ async function responder({ contato, nome, texto, extra }) {
   const system = `${persona(nome)}\n\n${conversa.turnos.length ? 'A conversa já começou: não se apresente de novo.' : 'Esta é a PRIMEIRA mensagem da conversa.'}\n\n${baseConhecimento(db)}`;
   const { data } = await axios.post(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(d.modelo)}:generateContent`,
-    { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.6, maxOutputTokens: 700 } },
-    { headers: { 'x-goog-api-key': d.apiKey, 'Content-Type': 'application/json' }, timeout: 30000 },
-  );
+    { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.6, maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } } },
+    { headers: { 'x-goog-api-key': d.apiKey, 'Content-Type': 'application/json' }, timeout: 20000 },
+  ).catch((err) => {
+    const g = err.response && err.response.data && err.response.data.error;
+    throw new Error(g ? `Gemini ${err.response.status}: ${g.message || g.status}` : err.message);
+  });
   const resposta = ((data.candidates || [])[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
   if (!resposta) throw new Error('O Gemini não devolveu texto');
   const agora = new Date().toISOString();
