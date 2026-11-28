@@ -7,7 +7,7 @@ const store = require('./store');
 // de conhecimento do painel do bot (/admin/bot: eventos, preços, links,
 // informações e arquivos da equipe + instruções extras), junta o histórico da
 // conversa e pede a resposta ao Gemini. Chave: GEMINI_API_KEY (servidor) ou o
-// campo do admin. Modelo: GEMINI_MODEL (padrão gemini-2.5-flash).
+// campo do admin. Modelo: GEMINI_MODEL (padrão gemini-3.8-flash).
 // ---------------------------------------------------------------------------
 
 const MAX_TURNOS = 24; // mensagens guardadas por contato
@@ -24,7 +24,7 @@ function getDavi(db) {
   return {
     ativo: d.ativo !== false,
     apiKey: d.apiKey || process.env.GEMINI_API_KEY || '',
-    modelo: d.modelo || process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    modelo: d.modelo || process.env.GEMINI_MODEL || 'gemini-3.8-flash',
     conversas: d.conversas && typeof d.conversas === 'object' ? d.conversas : {},
     pausas: d.pausas && typeof d.pausas === 'object' ? d.pausas : {},
   };
@@ -97,7 +97,7 @@ async function responder({ contato, nome, texto, extra }) {
   const system = `${persona(nome)}\n\n${conversa.turnos.length ? 'A conversa já começou: não se apresente de novo.' : 'Esta é a PRIMEIRA mensagem da conversa.'}\n\n${baseConhecimento(db)}`;
   const { data } = await axios.post(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(d.modelo)}:generateContent`,
-    { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.6, maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } } },
+    { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.6, maxOutputTokens: 500, ...(/gemini-2\.5/.test(d.modelo) ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } },
     { headers: { 'x-goog-api-key': d.apiKey, 'Content-Type': 'application/json' }, timeout: 20000 },
   ).catch((err) => {
     const g = err.response && err.response.data && err.response.data.error;
