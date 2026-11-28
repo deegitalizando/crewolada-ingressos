@@ -230,6 +230,7 @@ function resumo(db) {
     ultimaMensagemEm: m.ultimaMensagemEm,
     urlWebhook: `${baseUrl()}/api/meta/whatsapp`,
     conectar: conectarConfig(),
+    faltando: ['META_APP_ID', 'META_APP_SECRET', 'META_ES_CONFIG_ID'].filter((k) => !process.env[k]),
   };
 }
 

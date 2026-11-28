@@ -430,7 +430,7 @@
               })();
             </script>
           <% } else { %>
-            <p class="hint">O botão “Conectar WhatsApp” aparece quando o servidor tiver <code>META_APP_ID</code>, <code>META_APP_SECRET</code> e <code>META_ES_CONFIG_ID</code> (configuração única, feita uma vez).</p>
+            <p class="hint">O botão “Conectar WhatsApp” aparece quando o servidor do <strong>site da Crewolada</strong> tiver as variáveis da Meta (configuração única). Faltando neste servidor agora: <strong><%= (mw.faltando || []).join(', ') %></strong>. No EasyPanel, adicione no serviço deste site (não no do PedeCardápio) e clique em Implantar.</p>
           <% } %>
           <form method="POST" action="/admin/automacoes/central" class="form" style="margin-top:10px">
             <label class="switch"><input type="checkbox" name="ativo" <%= central.ativo ? 'checked' : '' %> /> Robô ligado</label>
