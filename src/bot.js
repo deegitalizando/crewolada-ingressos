@@ -240,4 +240,4 @@ function registerBotRoutes(app, { requireAdminAuth, eventInfo, deps }) {
   });
 }
 
-module.exports = { registerBotRoutes, MAX_FILE_BYTES };
+module.exports = { registerBotRoutes, MAX_FILE_BYTES, contexto };

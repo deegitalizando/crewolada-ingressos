@@ -437,6 +437,16 @@
             <input type="hidden" name="apiUrl" value="<%= central.apiUrl %>" />
             <button type="submit">Salvar robô</button>
           </form>
+          <% const dv = central.davi || {}; %>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)">
+            <p style="margin:0 0 6px"><strong>Davi (atendente com IA)</strong> · <%= dv.temChave ? (dv.ativo ? '✅ atendendo' : '⏸️ desligado') : '⚠️ falta a chave do Gemini' %><%= dv.conversasAtivas ? ' · ' + dv.conversasAtivas + ' conversa(s) recentes' : '' %></p>
+            <p class="hint" style="margin-top:0">Se apresenta, pergunta o que a pessoa deseja e responde com tudo o que está no <a href="/admin/bot" style="color:var(--accent)">painel do bot</a> (eventos, preços, links, informações e arquivos da equipe). Pedido de ingresso continua indo automático. Se alguém da equipe responder pelo celular, o Davi fica quieto nessa conversa por 12 h.</p>
+            <form method="POST" action="/admin/automacoes/davi" class="form">
+              <label class="switch"><input type="checkbox" name="ativo" <%= dv.ativo ? 'checked' : '' %> /> Davi ligado</label>
+              <label>Chave do Gemini <%= dv.temChave ? '(salva' + (dv.chaveNoEnv ? ' no servidor' : '') + ')' : '' %><input name="apiKey" type="password" autocomplete="off" placeholder="<%= dv.temChave ? 'deixe vazio para manter' : 'AIza...' %>" /></label>
+              <button type="submit">Salvar Davi</button>
+            </form>
+          </div>
           <% if (mw.temToken && mw.wabaId) { %>
             <form method="POST" action="/admin/automacoes/meta/webhook" style="margin-top:8px"><button class="btn-secondary">Religar webhook da Crewolada na Meta</button></form>
           <% } %>

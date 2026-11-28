@@ -1690,9 +1690,10 @@ renderLinksPage = registerLinksRoutes(app, {
   requireAdminAuth, eventInfo, salesOpenNow: () => salesOpenNow(),
   availableNow: () => (getProducts(currentEvent).length > 0 ? getAvailable(store.load()) : null),
 }).renderLinks;
+let botDeps;
 registerBotRoutes(app, {
   requireAdminAuth, eventInfo,
-  deps: {
+  deps: botDeps = {
     salesOpenNow: () => salesOpenNow(),
     availableNow: () => (getProducts(currentEvent).length > 0 ? getAvailable(store.load()) : null),
     // Seats left in a capacity-limited event (free sign-ups), null when unlimited.
@@ -1739,6 +1740,7 @@ registerManychatRoutes(app, {
   },
 });
 // Crewolada bot on the WhatsApp attendance central (official Meta API): tickets + party info.
+require('./davi').configurar({ deps: botDeps });
 require('./centralBot').registerCentralRoutes(app, { requireAdminAuth, deps: manychatDeps });
 registerPaginaInicialRoutes(app, { requireAdminAuth, onChange: refreshEvents });
 registerTrocarParticipanteRoutes(app, { requireAdminAuth, eventInfo, eventInfoFor, notifyOrderApproved, buildTicketPdf });

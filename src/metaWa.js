@@ -133,6 +133,13 @@ function eventosDe(m, body) {
   for (const entry of body.entry || []) {
     for (const ch of entry.changes || []) {
       const v = ch.value || {};
+      // Coexistência: o que a equipe responde pelo app WhatsApp Business no celular chega como eco.
+      if (ch.field === 'smb_message_echoes' && Array.isArray(v.message_echoes)) {
+        for (const e of v.message_echoes) {
+          out.push({ event: 'echo', to: digits(e.to), text: (e.text && e.text.body) || '', messageId: e.id });
+        }
+        continue;
+      }
       if (ch.field !== 'messages' || !v.messages) continue;
       if (m.phoneNumberId && v.metadata && digits(v.metadata.phone_number_id) !== m.phoneNumberId) continue;
       const nomes = Object.fromEntries((v.contacts || []).map((c) => [c.wa_id, c.profile && c.profile.name]));
@@ -156,7 +163,7 @@ function eventosDe(m, body) {
   return out;
 }
 
-function registerMetaRoutes(app, { onMessage }) {
+function registerMetaRoutes(app, { onMessage, onEcho }) {
   // Verificação do webhook pela Meta (feita quando ligamos o webhook da conta).
   app.get('/api/meta/whatsapp', (req, res) => {
     const m = getMeta(store.load());
@@ -174,7 +181,7 @@ function registerMetaRoutes(app, { onMessage }) {
     const eventos = eventosDe(m, req.body || {});
     if (!eventos.length) return;
     salvar((raw) => { raw.ultimaMensagemEm = new Date().toISOString(); }).catch(() => {});
-    eventos.reduce((p, ev) => p.then(() => onMessage(ev)), Promise.resolve())
+    eventos.reduce((p, ev) => p.then(() => (ev.event === 'echo' ? (onEcho ? onEcho(ev) : null) : onMessage(ev))), Promise.resolve())
       .catch((err) => console.error('[meta] erro ao processar:', err.message));
   });
 }

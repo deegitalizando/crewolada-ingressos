@@ -4,6 +4,7 @@ const store = require('./store');
 const { EVENTS, currentEvent, getEventById, orderEventId, eventForOrder } = require('./event');
 const { notifyOrderApproved } = require('./n8n');
 const metaWa = require('./metaWa');
+const davi = require('./davi');
 
 // ---------------------------------------------------------------------------
 // Robô da Crewolada na central de atendimento (WhatsApp oficial da Meta).
@@ -186,6 +187,11 @@ async function processar(ev) {
   let pediuGenerica = true;
 
   try {
+    // Someone from the team answered from the phone app a moment ago: the bot stays quiet in this chat.
+    if (davi.pausado(db, ev.from)) {
+      await registrar({ de: ev.from, nome: ev.name, texto, acao: 'equipe atendendo pelo celular (Davi pausado)' });
+      return;
+    }
     if (pediu) {
       pediuGenerica = true;
       const achados = acharIngressos(db, { phone: ev.from, cpf: cpf.length === 11 ? cpf : '', email });
@@ -195,7 +201,9 @@ async function processar(ev) {
           const links = achados.flatMap((a) => a.tickets.map((tk) => `${baseUrl()}/ingresso/${tk.code}`)).join(' | ');
           await enviarModelo(c, to, MODELOS.ingresso, [primeiroNome(nome) || nomeParam, links]);
         } else {
-          await enviar(c, to, textoIngressos(achados, nome));
+          const txt = textoIngressos(achados, nome);
+          await enviar(c, to, txt);
+          davi.anotar(ev.from, texto, txt);
         }
         // The PDF also goes by e-mail (the n8n flow; e-mail only).
         achados.forEach((a) => notifyOrderApproved(a.order, a.tickets, { origin: 'reenvio', channel: 'email', to: a.to || null })
@@ -212,8 +220,25 @@ async function processar(ev) {
         ? 'Não encontrei ingresso com esse dado 😕 Confira se é o mesmo CPF ou e-mail usado na compra/inscrição e me mande de novo (só ele na mensagem). Se preferir, veja em ' + baseUrl() + '/meus-ingressos'
         : `Não encontrei ingresso no número deste WhatsApp 😕 Me manda o *CPF* ou o *e-mail* usado na compra/inscrição (só ele na mensagem) que eu procuro. Também dá para ver em ${baseUrl()}/meus-ingressos`;
       await enviar(c, to, resp);
+      davi.anotar(ev.from, texto, resp);
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'ingresso não encontrado' });
       return;
+    }
+    // Davi (AI attendant) answers every message inside the 24 h window, like a person would.
+    if (!foraDaJanela && davi.disponivel(db)) {
+      let resposta = null;
+      try {
+        resposta = await davi.responder({ contato: ev.from, nome: ev.name, texto });
+      } catch (err) {
+        // Gemini unavailable: fall back to the fixed party info below.
+        console.error('[davi] falhou:', err.response ? JSON.stringify(err.response.data).slice(0, 300) : err.message);
+        await registrar({ de: ev.from, nome: ev.name, texto, acao: 'Davi indisponível (resposta padrão)', erro: String(err.message).slice(0, 200) });
+      }
+      if (resposta) {
+        await enviar(c, to, resposta);
+        await registrar({ de: ev.from, nome: ev.name, texto, acao: 'Davi respondeu', resposta: resposta.slice(0, 300) });
+        return;
+      }
     }
     // General message: the party info, once every 12 h per person (then a human answers).
     const ultima = Date.parse(c.genericas[ev.from] || 0) || 0;
@@ -246,6 +271,7 @@ function resumo(db) {
     urlRobo: `${baseUrl()}/api/central/mensagem`,
     log: c.log.slice(0, 50),
     meta: metaWa.resumo(db),
+    davi: davi.resumo(db),
   };
 }
 
@@ -279,7 +305,37 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
   });
 
   // ---- Canal próprio com a Meta (independente da central) ----
-  metaWa.registerMetaRoutes(app, { onMessage: receber });
+  metaWa.registerMetaRoutes(app, {
+    onMessage: receber,
+    onEcho: (ev) => (ev.to ? davi.registrarRespostaHumana(ev.to, ev.text) : null),
+  });
+
+  // Davi: liga/desliga e chave do Gemini (se não estiver no servidor).
+  app.post('/admin/automacoes/davi', requireAdminAuth, async (req, res) => {
+    await davi.salvar((raw) => {
+      raw.ativo = req.body.ativo === 'on';
+      const key = String(req.body.apiKey || '').trim();
+      if (key.length > 20) raw.apiKey = key;
+    });
+    return voltar(res, 'msg', 'Davi salvo.');
+  });
+
+  // Responde agora, como o Davi, quem escreveu e ficou sem resposta (dentro da janela de 24 h).
+  // Recebe uma lista "numero | nome | ultima mensagem | quando (ISO)" por linha.
+  app.post('/admin/automacoes/davi/pendentes', requireAdminAuth, async (req, res) => {
+    const linhas = String(req.body.lista || '').split(/\n+/).map((l) => l.split('|').map((x) => x.trim())).filter((p) => digits(p[0]).length >= 10);
+    let ok = 0; const erros = [];
+    for (const [numero, nome, texto, quando] of linhas) {
+      const from = digits(numero).length <= 11 ? `55${digits(numero)}` : digits(numero);
+      const ts = Date.parse(quando || '') || Date.now();
+      if (Date.now() - ts > JANELA_MS) { erros.push(`${from}: fora da janela de 24 h`); continue; }
+      try {
+        await processar({ event: 'message', from, name: nome || null, text: texto || 'oi', type: 'text', messageId: `pendente:${from}:${ts}`, timestamp: new Date(ts).toISOString() });
+        ok++;
+      } catch (err) { erros.push(`${from}: ${err.message}`); }
+    }
+    return voltar(res, erros.length ? 'erro' : 'msg', `${ok} conversa(s) respondidas pelo Davi.${erros.length ? ' Não enviadas: ' + erros.join(' · ') : ''}`);
+  });
 
   // "Conectar WhatsApp": recebe o código do Cadastro incorporado da Meta e conclui sozinho.
   app.post('/admin/automacoes/meta/conectar', requireAdminAuth, async (req, res) => {
