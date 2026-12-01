@@ -16,6 +16,7 @@
     .ct-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .ct-actions form, .ct-actions a { display: inline-block; }
     .ct-actions button, .ct-actions a button, .ct-actions select { margin: 0; width: auto; padding: 8px 14px; font-size: 13px; }
+    .ct-orc { font-size: 12px; font-weight: 700; color: var(--accent); text-decoration: none; border: 1px dashed var(--card-border); border-radius: 4px; padding: 7px 10px; }
     .ct-actions select { background: #1a1a1a; color: var(--text); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
     details.ct-d summary { cursor: pointer; color: var(--text-dim); font-size: 13px; margin-top: 10px; }
     .ct-d dl { margin: 10px 0 0; display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; font-size: 14px; }
@@ -82,6 +83,10 @@
         </p>
         <div class="ct-actions">
           <a href="<%= c.waLink %>" target="_blank" rel="noopener"><button type="button">📲 Responder no WhatsApp</button></a>
+          <a href="/admin/orcamentos/novo?convite=<%= c.id %>"><button type="button" class="btn-secondary">🧾 Gerar orçamento</button></a>
+          <% (c.orcamentos || []).forEach(function(o) { %>
+            <a href="/admin/orcamentos/<%= o.id %>" class="ct-orc"><%= o.numero %> · <%= o.statusLabel %></a>
+          <% }) %>
           <form action="/admin/contatos/<%= c.id %>/status" method="POST">
             <select name="status" onchange="this.form.submit()">
               <% ['novo', 'em-conversa', 'fechado', 'descartado'].forEach(function(s) { %>

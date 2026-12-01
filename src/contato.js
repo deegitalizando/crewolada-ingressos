@@ -277,6 +277,9 @@ function registerContatoRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
         whenLabel: c.dataIndefinida ? 'Data a definir' : dateBR(c.data),
         waLink: `https://wa.me/55${c.whatsapp}?text=${encodeURIComponent(`Oi ${c.nome}! Aqui é da Crewolada. Recebemos o seu convite e queremos conversar. 🙌`)}`,
         details: describe(c, formatDatetimeBrasiliaDisplay),
+        orcamentos: Object.values(db.orcamentos || {})
+          .filter((o) => o.conviteId === c.id)
+          .map((o) => ({ id: o.id, numero: o.numero, statusLabel: ({ rascunho: 'rascunho', enviado: 'enviado', aprovado: 'aprovado', recusado: 'recusado' })[o.status] || o.status })),
       }));
     res.render('admin_contatos', { eventInfo, list, inbox: INBOX(), msg: req.query.msg || null });
   });
@@ -321,4 +324,4 @@ function registerContatoRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
   });
 }
 
-module.exports = { registerContatoRoutes, validate, OPCOES, ESTRUTURA_COMPLETA };
+module.exports = { registerContatoRoutes, validate, describe, OPCOES, ESTRUTURA_COMPLETA };

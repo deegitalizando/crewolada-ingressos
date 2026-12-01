@@ -71,6 +71,7 @@ Gerador de orçamentos para a agenda do **DJ Dee** ou para uma **Festa Crewolada
 - Cliente, dados do evento, itens (com atalhos prontos para cada marca), deslocamento, desconto, condições de pagamento, observações e validade. Numeração automática `ORC-AAAA-NNN`.
 - **Enviar por e-mail** e **Enviar PDF no WhatsApp** saem pelo mesmo webhook do n8n dos ingressos (`N8N_WEBHOOK_URL`) com o PDF anexado (`origem: "orcamento"`, `canal: "email"` ou `"whatsapp"`, `assunto` preenchido).
 - **Abrir no meu WhatsApp** abre a conversa (wa.me) com a mensagem pronta e o link público do PDF (`/orcamento/<token>`, não precisa de login). **Compartilhar PDF** usa o compartilhamento do celular para mandar o arquivo direto.
+- **A partir de um convite**: em Orçamentos, escolha o convite na lista "Ou a partir de um convite recebido" (ou clique em **Gerar orçamento** no card do convite, em Convites). Cliente, data, horário (término calculado pela duração), local, cidade, público e marca (DJ Dee ou Festa Crewolada) já vêm preenchidos, com itens sugeridos conforme a estrutura que o contratante tem. As respostas do convite ficam visíveis no topo do orçamento, o convite passa para "Em conversa" e o card dele mostra os orçamentos gerados.
 - Status (rascunho, enviado, aprovado, recusado), duplicar e histórico de envios. Contatos do rodapé e textos padrão em "Dados padrão do PDF".
 
 ### Automações do WhatsApp (`/admin/automacoes`)

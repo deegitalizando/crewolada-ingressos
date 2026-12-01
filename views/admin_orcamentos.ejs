@@ -24,7 +24,12 @@
     .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .cfg-grid .full { grid-column: 1 / -1; }
     textarea.ta { background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; padding: 10px 12px; color: var(--text); font: inherit; font-size: 14px; min-height: 70px; }
-    @media (max-width: 560px) { .orc-new, .cfg-grid { grid-template-columns: 1fr; } }
+    .from-conv { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.08); }
+    .from-conv .sec { font-family: 'Bricolage Grotesque', sans-serif; text-transform: uppercase; letter-spacing: .06em; font-size: 13px; font-weight: 800; color: var(--accent); }
+    .conv-row { display: flex; gap: 10px; margin-top: 8px; }
+    .conv-row select { flex: 1; min-width: 0; background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; padding: 12px; color: var(--text); font: inherit; font-size: 14px; }
+    .conv-row button { margin: 0; width: auto; padding: 12px 18px; font-size: 13px; white-space: nowrap; }
+    @media (max-width: 560px) { .orc-new, .cfg-grid { grid-template-columns: 1fr; } .conv-row { flex-direction: column; } .conv-row button { width: 100%; } }
   </style>
 </head>
 <body>
@@ -47,6 +52,23 @@
       <div class="orc-new">
         <a href="/admin/orcamentos/novo?marca=djdee" class="orc-brand"><strong>DJ Dee</strong><span>Agenda do DJ: casamento, aniversário, formatura, corporativo, igreja...</span></a>
         <a href="/admin/orcamentos/novo?marca=crewolada" class="orc-brand"><strong>Festa Crewolada</strong><span>A festa completa: produção, line-up, estrutura e experiência Crewolada.</span></a>
+      </div>
+
+      <div class="from-conv">
+        <div class="sec">Ou a partir de um convite recebido</div>
+        <% if (!convites.length) { %>
+          <p class="hint" style="text-align:left; margin:6px 0 0">Nenhum convite recebido ainda (eles chegam pela página <a href="/contato" target="_blank" style="color:var(--accent)">/contato</a>).</p>
+        <% } else { %>
+          <form action="/admin/orcamentos/novo" method="GET" class="conv-row">
+            <select name="convite" required>
+              <option value="">Selecione o convite...</option>
+              <% convites.forEach(function(c) { %>
+                <option value="<%= c.id %>"><%= c.label %><%= c.temOrcamento ? '  ✓ já tem orçamento' : '' %></option>
+              <% }) %>
+            </select>
+            <button type="submit">Gerar orçamento</button>
+          </form>
+        <% } %>
       </div>
     </main>
 

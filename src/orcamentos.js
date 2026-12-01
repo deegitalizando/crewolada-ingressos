@@ -4,6 +4,7 @@ const axios = require('axios');
 const PDFDocument = require('pdfkit');
 const store = require('./store');
 const { normalizePhone } = require('./n8n');
+const { describe: describeConvite } = require('./contato');
 
 // ---------------------------------------------------------------------
 // Orçamentos (quotes) for bookings of DJ Dee or a Festa Crewolada.
@@ -482,6 +483,89 @@ async function sendOrcamento(o, config, canal) {
 }
 
 // ---------------------------------------------------------------------
+// From an invitation (Convites, db.contatos) to a pre-filled quote
+// ---------------------------------------------------------------------
+function formatPhoneBr(digits) {
+  const d = String(digits || '').replace(/\D/g, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return d;
+}
+
+function endTime(inicio, duracao) {
+  const m = String(inicio || '').match(/^(\d{2}):(\d{2})$/);
+  const h = { 'Até 1 hora': 1, '2 horas': 2, '3 horas ou mais': 3 }[duracao];
+  if (!m || !h) return '';
+  const total = (Number(m[1]) + h) % 24;
+  return `${String(total).padStart(2, '0')}:${m[2]}`;
+}
+
+function publicoLabel(publico) {
+  const p = String(publico || '');
+  if (!p) return '';
+  return p.replace(/ pessoas$/, '').replace(/^Até /, 'até ').replace(/^Mais de /, 'mais de ');
+}
+
+function conviteLabel(c) {
+  const quando = c.dataIndefinida || !c.data ? 'data a definir' : formatDateBr(c.data);
+  return `${c.nome} · ${c.tipoEvento || 'evento'} · ${quando} · ${c.cidade}/${c.uf}`;
+}
+
+// Turns the answers of the /contato quiz into a draft quote: client, event,
+// suggested items (based on who they invited, duration and the structure
+// they already have) and notes. Prices stay at zero for the admin to fill.
+function quoteFromConvite(c, base) {
+  const marca = c.convidar === 'A festa Crewolada completa' ? 'crewolada' : 'djdee';
+  const P = MARCAS[marca].presets;
+  const duracao = c.duracao && c.duracao !== 'A combinar' ? c.duracao : '';
+  const itens = [];
+
+  if (marca === 'djdee') {
+    itens.push({ descricao: 'Apresentação DJ Dee', detalhe: duracao ? `Set de ${duracao.toLowerCase()}` : 'Duração a combinar', qtd: 1, valor: 0 });
+  } else {
+    itens.push({ descricao: P[0], detalhe: duracao ? `Duração: ${duracao.toLowerCase()}` : '', qtd: 1, valor: 0 });
+  }
+
+  const precisa = c.precisaEstrutura === 'Sim, preciso de orçamento da estrutura';
+  if (precisa || c.estrutura === 'Não tem estrutura') {
+    if (c.estrutura !== 'Só tem som') itens.push({ descricao: P[2], detalhe: '', qtd: 1, valor: 0 });
+    if (c.estrutura !== 'Só tem iluminação') itens.push({ descricao: P[3], detalhe: '', qtd: 1, valor: 0 });
+  }
+  // de-dup (e.g. both presets equal) and fix order: sound before light
+  const seen = new Set();
+  const finalItens = itens.filter((it) => (seen.has(it.descricao) ? false : seen.add(it.descricao)));
+
+  const obs = [base.observacoes];
+  if (c.deslocamento === 'Cobrimos transporte e hospedagem') obs.push('Transporte e hospedagem da equipe por conta do contratante, conforme combinado.');
+  if (c.bilhetado === 'Sim, com venda de ingressos') obs.push('Evento com venda de ingressos: podemos divulgar e vender pela plataforma Crewolada.');
+
+
+  return {
+    ...base,
+    marca,
+    conviteId: c.id,
+    cliente: {
+      nome: c.nome || '',
+      empresa: '',
+      documento: '',
+      email: c.email || '',
+      whatsapp: formatPhoneBr(c.whatsapp),
+    },
+    evento: {
+      tipo: c.tipoEvento === 'Outro' ? '' : (c.tipoEvento || ''),
+      data: c.dataIndefinida ? '' : (c.data || ''),
+      inicio: c.inicio || '',
+      fim: endTime(c.inicio, c.duracao),
+      local: c.local || '',
+      cidade: [c.cidade, c.uf].filter(Boolean).join('/'),
+      convidados: publicoLabel(c.publico),
+    },
+    itens: finalItens,
+    observacoes: obs.filter(Boolean).join(' '),
+  };
+}
+
+// ---------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------
 function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay }) {
@@ -503,7 +587,9 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
 
   function renderForm(res, { o, isNew, error = '', ok = '' }) {
     const db = store.load();
+    const convite = o.conviteId ? (db.contatos || {})[o.conviteId] : null;
     res.render('admin_orcamento_form', {
+      convite: convite ? { id: convite.id, label: conviteLabel(convite), ...describeConvite(convite, formatDatetimeBrasiliaDisplay) } : null,
       eventInfo,
       o: view(o),
       isNew,
@@ -550,8 +636,13 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
       valorAprovado: brl(sum(all.filter((o) => o.status === 'aprovado'))),
       valorAberto: brl(sum(all.filter((o) => o.status === 'enviado' || o.status === 'rascunho'))),
     };
+    const convites = Object.values(db.contatos || {})
+      .filter((c) => c.status !== 'descartado')
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map((c) => ({ id: c.id, label: conviteLabel(c), temOrcamento: all.some((o) => o.conviteId === c.id) }));
     res.render('admin_orcamentos', {
       eventInfo,
+      convites,
       lista: all,
       stats,
       config: getConfig(db),
@@ -579,17 +670,22 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
 
   app.get('/admin/orcamentos/novo', requireAdminAuth, (req, res) => {
     const db = store.load();
-    renderForm(res, { o: blank(db, req.query.marca), isNew: true });
+    const convite = req.query.convite ? (db.contatos || {})[req.query.convite] : null;
+    const o = convite ? quoteFromConvite(convite, blank(db, 'djdee')) : blank(db, req.query.marca);
+    renderForm(res, { o, isNew: true });
   });
 
   app.post('/admin/orcamentos/novo', requireAdminAuth, async (req, res) => {
     const db0 = store.load();
-    const o = fromForm(req.body, blank(db0, req.body.marca));
+    const conviteId = req.body.conviteId && (db0.contatos || {})[req.body.conviteId] ? String(req.body.conviteId) : '';
+    const o = fromForm(req.body, { ...blank(db0, req.body.marca), conviteId });
     const error = validate(o);
     if (error) return renderForm(res, { o, isNew: true, error });
     const id = crypto.randomUUID();
     await store.withDb((db) => {
       db.orcamentos = db.orcamentos || {};
+      const conv = conviteId && db.contatos ? db.contatos[conviteId] : null;
+      if (conv && (!conv.status || conv.status === 'novo')) conv.status = 'em-conversa';
       db.orcamentos[id] = {
         ...o,
         id,
@@ -722,5 +818,6 @@ module.exports = {
   buildOrcamentoPdf,
   calcTotals,
   parseMoney,
+  quoteFromConvite,
   MARCAS,
 };

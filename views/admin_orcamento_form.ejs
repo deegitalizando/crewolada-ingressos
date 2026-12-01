@@ -40,6 +40,11 @@
     .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
     .topbar h3 { margin: 0; }
     .back { color: var(--text-dim); font-size: 13px; text-decoration: none; }
+    .conv-box { background: rgba(30,143,229,.08); border: 1px solid rgba(30,143,229,.35); border-radius: 6px; padding: 12px 14px; margin-bottom: 18px; font-size: 14px; }
+    .conv-box summary { cursor: pointer; }
+    .conv-box dl { margin: 10px 0 0; display: grid; grid-template-columns: 170px 1fr; gap: 5px 14px; font-size: 13px; }
+    .conv-box dt { color: var(--text-dim); } .conv-box dd { margin: 0; }
+    @media (max-width: 640px) { .conv-box dl { grid-template-columns: 1fr; } .conv-box dd { margin-bottom: 6px; } }
     @media (max-width: 640px) {
       .grid2, .grid3 { grid-template-columns: 1fr; }
       .item-head { display: none; }
@@ -119,7 +124,18 @@
       <div class="orc-stripe"></div>
       <% if (error) { %><div class="alert"><%= error %></div><% } %>
 
+      <% if (convite) { %>
+        <details class="conv-box" <%= isNew ? 'open' : '' %>>
+          <summary>📩 Gerado a partir do convite de <strong><%= convite.label %></strong></summary>
+          <% if (isNew) { %><p class="hint" style="text-align:left; margin:8px 0 0">Os dados do convite já foram preenchidos abaixo. Confira, coloque os valores e clique em <strong>Gerar orçamento</strong>.</p><% } %>
+          <dl>
+            <% convite.lines.concat(convite.contact).forEach(function(l) { %><dt><%= l[0] %></dt><dd><%= l[1] %></dd><% }) %>
+          </dl>
+        </details>
+      <% } %>
+
       <form method="POST" action="<%= isNew ? '/admin/orcamentos/novo' : '/admin/orcamentos/' + o.id %>" id="orc-form">
+        <input type="hidden" name="conviteId" value="<%= o.conviteId || '' %>" />
         <div class="sec-title" style="margin-top:0">Orçamento de</div>
         <div class="marca-switch">
           <% Object.keys(marcas).forEach(function(k) { %>
