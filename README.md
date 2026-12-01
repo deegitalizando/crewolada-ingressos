@@ -65,6 +65,14 @@ Use `{{nome}}` em qualquer uma dessas mensagens para personalizar com o nome do 
 
 `/vendas` e `/vendas/mensagens` continuam funcionando como redirecionamento para `/admin` e `/admin/mensagens`, por compatibilidade com links antigos.
 
+### Orçamentos (`/admin/orcamentos`)
+Gerador de orçamentos para a agenda do **DJ Dee** ou para uma **Festa Crewolada**, com PDF na identidade visual da Crewolada (logo, preto/dourado e a faixa rosa/dourado/azul dos óculos do mascote).
+
+- Cliente, dados do evento, itens (com atalhos prontos para cada marca), deslocamento, desconto, condições de pagamento, observações e validade. Numeração automática `ORC-AAAA-NNN`.
+- **Enviar por e-mail** e **Enviar PDF no WhatsApp** saem pelo mesmo webhook do n8n dos ingressos (`N8N_WEBHOOK_URL`) com o PDF anexado (`origem: "orcamento"`, `canal: "email"` ou `"whatsapp"`, `assunto` preenchido).
+- **Abrir no meu WhatsApp** abre a conversa (wa.me) com a mensagem pronta e o link público do PDF (`/orcamento/<token>`, não precisa de login). **Compartilhar PDF** usa o compartilhamento do celular para mandar o arquivo direto.
+- Status (rascunho, enviado, aprovado, recusado), duplicar e histórico de envios. Contatos do rodapé e textos padrão em "Dados padrão do PDF".
+
 ### Automações do WhatsApp (`/admin/automacoes`)
 O Instagram tem uma automação única, em `/manychat` (abaixo). Esta aba cuida só do WhatsApp (Evolution API):
 

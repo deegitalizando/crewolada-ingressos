@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title><%= isNew ? 'Novo orçamento' : 'Orçamento ' + o.numero %> - Painel Admin</title>
+  <%- include('partials/head') %>
+  <style>
+    .orc-stripe { height: 4px; background: linear-gradient(90deg, #EC1C8C 0 33.3%, #E5A71B 33.3% 66.6%, #1E8FE5 66.6%); border-radius: 2px; margin: 0 0 18px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .full { grid-column: 1 / -1; }
+    .sec-title { font-family: 'Bricolage Grotesque', sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-size: 13px; font-weight: 800; margin: 26px 0 10px; }
+    select, textarea.ta { background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; padding: 12px 14px; color: var(--text); font: inherit; font-size: 15px; }
+    textarea.ta { min-height: 80px; font-size: 14px; }
+    .marca-switch { display: flex; gap: 8px; }
+    .marca-switch label { flex: 1; flex-direction: row; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--card-border); border-radius: 6px; cursor: pointer; color: var(--text); font-weight: 700; font-size: 15px; }
+    .marca-switch input { width: auto; padding: 0; accent-color: var(--accent); }
+    .marca-switch label:has(input:checked) { border-color: var(--accent); background: rgba(229,167,27,.1); }
+    .itens { display: flex; flex-direction: column; gap: 10px; }
+    .item { display: grid; grid-template-columns: minmax(0, 1fr) 70px 130px 110px 36px; gap: 8px; align-items: start; background: #111; border: 1px solid rgba(255,255,255,.08); border-radius: 6px; padding: 10px; }
+    .item input { padding: 10px 12px; font-size: 14px; width: 100%; }
+    .item .det { margin-top: 6px; font-size: 13px; color: var(--text-dim); }
+    .item .tot { padding: 10px 0; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .item .rm { margin: 0; width: 36px; height: 40px; padding: 0; background: transparent; border: 1px solid rgba(239,68,68,.4); color: #fca5a5; font-size: 18px; }
+    .item-head { display: grid; grid-template-columns: minmax(0, 1fr) 70px 130px 110px 36px; gap: 8px; font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .06em; padding: 0 10px; }
+    .item-head span:nth-child(4) { text-align: right; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .chip { margin: 0; width: auto; padding: 6px 10px; font-size: 12px; letter-spacing: 0; text-transform: none; font-family: inherit; font-weight: 600; background: #1a1a1a; color: var(--text); border: 1px dashed var(--card-border); }
+    .totais { margin-top: 18px; margin-left: auto; max-width: 360px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+    .totais div { display: flex; justify-content: space-between; color: var(--text-dim); }
+    .totais .big { margin-top: 6px; padding: 12px 14px; background: #000; border-left: 4px solid var(--accent); border-radius: 4px; color: #fff; font-weight: 800; font-size: 20px; align-items: center; }
+    .totais .big strong { color: var(--gold-hi, #F6C441); }
+    .ok { background: rgba(34,197,94,.15); border: 1px solid rgba(34,197,94,.4); color: #bbf7d0; padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 14px; }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .actions button, .actions a button { margin: 0; font-size: 13px; padding: 13px 12px; }
+    .btn-wa { background: #25D366 !important; color: #04210f !important; }
+    .btn-mail { background: #1E8FE5 !important; color: #fff !important; }
+    .send-status { margin-top: 12px; font-size: 14px; min-height: 20px; }
+    .send-status.err { color: #fca5a5; } .send-status.good { color: #86efac; }
+    .log { font-size: 13px; color: var(--text-dim); margin: 14px 0 0; padding-left: 18px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .topbar h3 { margin: 0; }
+    .back { color: var(--text-dim); font-size: 13px; text-decoration: none; }
+    @media (max-width: 640px) {
+      .grid2, .grid3 { grid-template-columns: 1fr; }
+      .item-head { display: none; }
+      .item { grid-template-columns: 1fr 1fr; }
+      .item .desc-wrap { grid-column: 1 / -1; }
+      .item .tot { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="Crewolada" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form">
+        <button type="submit" class="link-btn">Sair</button>
+      </form>
+    </header>
+
+    <%- include('partials/orcamentos_nav') %>
+
+    <% if (!isNew) { %>
+    <main class="card">
+      <div class="topbar">
+        <h3>Enviar orçamento <%= o.numero %></h3>
+        <span style="font-size:22px; font-weight:800; color:var(--accent)"><%= o.totalLabel %></span>
+      </div>
+      <div class="orc-stripe"></div>
+      <% if (ok) { %><div class="ok"><%= ok %></div><% } %>
+      <div class="actions">
+        <a href="/admin/orcamentos/<%= o.id %>/pdf" target="_blank"><button type="button" class="btn-secondary">Ver PDF</button></a>
+        <a href="/admin/orcamentos/<%= o.id %>/pdf?download=1"><button type="button" class="btn-secondary">Baixar PDF</button></a>
+        <button type="button" class="btn-mail" data-send="email" <%= o.cliente.email ? '' : 'disabled title="Cadastre o e-mail do cliente"' %>>Enviar por e-mail</button>
+        <button type="button" class="btn-wa" data-send="whatsapp" <%= o.cliente.whatsapp ? '' : 'disabled title="Cadastre o WhatsApp do cliente"' %>>Enviar PDF no WhatsApp</button>
+        <a href="<%= o.waLink %>" target="_blank" rel="noopener" id="wa-manual"><button type="button" class="btn-wa">Abrir no meu WhatsApp</button></a>
+        <button type="button" class="btn-secondary" id="share-pdf">Compartilhar PDF</button>
+        <button type="button" class="btn-secondary" id="copy-link" data-url="<%= o.publicUrl %>">Copiar link do PDF</button>
+      </div>
+      <div class="send-status" id="send-status"></div>
+      <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ N8N_WEBHOOK_URL não está configurada no servidor: os envios automáticos por e-mail/WhatsApp não vão funcionar. Use "Abrir no meu WhatsApp" ou "Compartilhar PDF".</p><% } %>
+      <p class="hint" style="text-align:left; margin-bottom:0">
+        <strong>E-mail</strong> e <strong>Enviar PDF no WhatsApp</strong> saem pelo n8n com o PDF anexado.
+        <strong>Abrir no meu WhatsApp</strong> abre a conversa com a mensagem pronta e o link do PDF.
+        <strong>Compartilhar PDF</strong> (no celular) manda o arquivo direto para qualquer app.
+      </p>
+      <% if (o.envios.length) { %>
+        <ul class="log">
+          <% o.envios.slice().reverse().forEach(function(e) { %>
+            <li><%= e.atLabel %> — <%= e.canal === 'email' ? 'e-mail' : e.canal === 'whatsapp' ? 'WhatsApp (automático)' : 'WhatsApp (manual)' %></li>
+          <% }) %>
+        </ul>
+      <% } %>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; align-items:center">
+        <form action="/admin/orcamentos/<%= o.id %>/status" method="POST" style="display:flex; gap:8px; align-items:center; margin:0">
+          <span style="font-size:13px; color:var(--text-dim)">Status:</span>
+          <select name="status" onchange="this.form.submit()">
+            <% Object.keys(statusList).forEach(function(k) { %>
+              <option value="<%= k %>" <%= o.status === k ? 'selected' : '' %>><%= statusList[k] %></option>
+            <% }) %>
+          </select>
+        </form>
+        <form action="/admin/orcamentos/<%= o.id %>/duplicar" method="POST" style="margin:0">
+          <button type="submit" class="btn-secondary" style="margin:0; width:auto; padding:10px 14px; font-size:12px">Duplicar</button>
+        </form>
+        <form action="/admin/orcamentos/<%= o.id %>/excluir" method="POST" style="margin:0" onsubmit="return confirm('Excluir o orçamento <%= o.numero %>?')">
+          <button type="submit" class="btn-secondary" style="margin:0; width:auto; padding:10px 14px; font-size:12px; color:#fca5a5">Excluir</button>
+        </form>
+      </div>
+    </main>
+    <% } %>
+
+    <main class="card">
+      <div class="topbar">
+        <h3><%= isNew ? 'Novo orçamento' : 'Editar orçamento' %></h3>
+        <a class="back" href="/admin/orcamentos">← Todos os orçamentos</a>
+      </div>
+      <div class="orc-stripe"></div>
+      <% if (error) { %><div class="alert"><%= error %></div><% } %>
+
+      <form method="POST" action="<%= isNew ? '/admin/orcamentos/novo' : '/admin/orcamentos/' + o.id %>" id="orc-form">
+        <div class="sec-title" style="margin-top:0">Orçamento de</div>
+        <div class="marca-switch">
+          <% Object.keys(marcas).forEach(function(k) { %>
+            <label><input type="radio" name="marca" value="<%= k %>" <%= o.marca === k ? 'checked' : '' %> /> <%= marcas[k].label %></label>
+          <% }) %>
+        </div>
+
+        <div class="sec-title">Cliente</div>
+        <div class="grid2">
+          <label>Nome *<input name="cliente_nome" value="<%= o.cliente.nome %>" required /></label>
+          <label>Empresa / igreja (opcional)<input name="cliente_empresa" value="<%= o.cliente.empresa %>" /></label>
+          <label>WhatsApp<input name="cliente_whatsapp" value="<%= o.cliente.whatsapp %>" inputmode="tel" placeholder="(11) 99999-9999" /></label>
+          <label>E-mail<input type="email" name="cliente_email" value="<%= o.cliente.email %>" /></label>
+          <label>CPF / CNPJ (opcional)<input name="cliente_documento" value="<%= o.cliente.documento %>" /></label>
+        </div>
+
+        <div class="sec-title">Evento</div>
+        <div class="grid3">
+          <label class="full">Tipo de evento<input name="evento_tipo" value="<%= o.evento.tipo %>" list="tipos" placeholder="Casamento, aniversário, formatura..." /></label>
+          <datalist id="tipos">
+            <option>Casamento</option><option>Aniversário</option><option>Aniversário de 15 anos</option><option>Formatura</option>
+            <option>Evento corporativo</option><option>Evento de igreja / culto jovem</option><option>Festa particular</option><option>Festival / show</option>
+          </datalist>
+          <label>Data<input type="date" name="evento_data" value="<%= o.evento.data %>" /></label>
+          <label>Início<input type="time" name="evento_inicio" value="<%= o.evento.inicio %>" /></label>
+          <label>Término<input type="time" name="evento_fim" value="<%= o.evento.fim %>" /></label>
+          <label>Local<input name="evento_local" value="<%= o.evento.local %>" placeholder="Salão, espaço, igreja..." /></label>
+          <label>Cidade<input name="evento_cidade" value="<%= o.evento.cidade %>" /></label>
+          <label>Convidados (estimado)<input name="evento_convidados" value="<%= o.evento.convidados %>" inputmode="numeric" /></label>
+        </div>
+
+        <div class="sec-title">Itens do orçamento</div>
+        <div class="item-head"><span>Descrição</span><span>Qtd</span><span>Valor unit.</span><span>Total</span><span></span></div>
+        <div class="itens" id="itens"></div>
+        <div class="chips" id="chips"></div>
+        <button type="button" class="btn-secondary" id="add-item" style="margin-top:10px; width:auto; padding:10px 16px; font-size:13px">+ Item em branco</button>
+
+        <div class="grid2" style="margin-top:18px">
+          <label>Deslocamento / logística (R$)<input name="deslocamento" id="deslocamento" value="<%= o.deslocamento ? String(o.deslocamento.toFixed(2)).replace('.', ',') : '' %>" inputmode="decimal" placeholder="0,00" /></label>
+          <label>Desconto (R$)<input name="desconto" id="desconto" value="<%= o.desconto ? String(o.desconto.toFixed(2)).replace('.', ',') : '' %>" inputmode="decimal" placeholder="0,00" /></label>
+        </div>
+
+        <div class="totais">
+          <div><span>Subtotal</span><span id="t-sub">R$ 0,00</span></div>
+          <div><span>Deslocamento</span><span id="t-desl">R$ 0,00</span></div>
+          <div><span>Desconto</span><span id="t-desc">- R$ 0,00</span></div>
+          <div class="big"><span>TOTAL</span><strong id="t-total">R$ 0,00</strong></div>
+        </div>
+
+        <div class="sec-title">Condições e validade</div>
+        <div class="grid2">
+          <label>Data de emissão<input type="date" name="emissao" value="<%= o.emissao %>" /></label>
+          <label>Validade (dias)<input type="number" min="1" max="365" name="validadeDias" value="<%= o.validadeDias %>" /></label>
+          <label class="full">Condições de pagamento<textarea class="ta" name="condicoes"><%= o.condicoes %></textarea></label>
+          <label class="full">Observações<textarea class="ta" name="observacoes"><%= o.observacoes %></textarea></label>
+        </div>
+
+        <button type="submit" style="margin-top:22px"><%= isNew ? 'Gerar orçamento' : 'Salvar alterações' %></button>
+      </form>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var PRESETS = <%- JSON.stringify(Object.fromEntries(Object.keys(marcas).map(function (k) { return [k, marcas[k].presets]; }))).replace(/</g, '\\u003c') %>;
+      var INITIAL = <%- JSON.stringify(o.itens).replace(/</g, '\\u003c') %>;
+      var list = document.getElementById('itens');
+
+      function parseMoney(v) {
+        var s = String(v || '').replace(/[^\d,.-]/g, '');
+        if (!s) return 0;
+        if (s.indexOf(',') !== -1) s = s.replace(/\./g, '').replace(',', '.');
+        else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+        var n = Number(s);
+        return isFinite(n) ? n : 0;
+      }
+      function brl(n) { return 'R$ ' + n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+      function moneyText(n) { return n ? n.toFixed(2).replace('.', ',') : ''; }
+
+      function addItem(it) {
+        it = it || { descricao: '', detalhe: '', qtd: 1, valor: 0 };
+        var row = document.createElement('div');
+        row.className = 'item';
+        row.innerHTML =
+          '<div class="desc-wrap"><input name="item_descricao[]" placeholder="Descrição do item" />' +
+          '<input name="item_detalhe[]" class="det" placeholder="Detalhe (opcional): ex. set de 4h, inclui 2 caixas..." /></div>' +
+          '<input name="item_qtd[]" inputmode="decimal" />' +
+          '<input name="item_valor[]" inputmode="decimal" placeholder="0,00" />' +
+          '<div class="tot">R$ 0,00</div>' +
+          '<button type="button" class="rm" title="Remover">×</button>';
+        var inputs = row.querySelectorAll('input');
+        inputs[0].value = it.descricao || '';
+        inputs[1].value = it.detalhe || '';
+        inputs[2].value = String(it.qtd || 1).replace('.', ',');
+        inputs[3].value = moneyText(Number(it.valor || 0));
+        row.querySelector('.rm').addEventListener('click', function () { row.remove(); recalc(); });
+        row.addEventListener('input', recalc);
+        list.appendChild(row);
+        recalc();
+        return row;
+      }
+
+      function recalc() {
+        var sub = 0;
+        list.querySelectorAll('.item').forEach(function (row) {
+          var i = row.querySelectorAll('input');
+          var t = (parseMoney(i[2].value) || 0) * parseMoney(i[3].value);
+          row.querySelector('.tot').textContent = brl(t);
+          sub += t;
+        });
+        var desl = parseMoney(document.getElementById('deslocamento').value);
+        var desc = parseMoney(document.getElementById('desconto').value);
+        document.getElementById('t-sub').textContent = brl(sub);
+        document.getElementById('t-desl').textContent = brl(desl);
+        document.getElementById('t-desc').textContent = '- ' + brl(desc);
+        document.getElementById('t-total').textContent = brl(Math.max(0, sub + desl - desc));
+      }
+
+      function renderChips() {
+        var marca = (document.querySelector('input[name="marca"]:checked') || {}).value || 'djdee';
+        var box = document.getElementById('chips');
+        box.innerHTML = '';
+        (PRESETS[marca] || []).forEach(function (p) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'chip'; b.textContent = '+ ' + p;
+          b.addEventListener('click', function () { addItem({ descricao: p, qtd: 1, valor: 0 }).querySelectorAll('input')[3].focus(); });
+          box.appendChild(b);
+        });
+      }
+
+      (INITIAL.length ? INITIAL : [null]).forEach(addItem);
+      renderChips();
+      document.querySelectorAll('input[name="marca"]').forEach(function (r) { r.addEventListener('change', renderChips); });
+      document.getElementById('add-item').addEventListener('click', function () { addItem().querySelector('input').focus(); });
+      document.getElementById('deslocamento').addEventListener('input', recalc);
+      document.getElementById('desconto').addEventListener('input', recalc);
+
+      <% if (!isNew) { %>
+      var status = document.getElementById('send-status');
+      function say(msg, cls) { status.textContent = msg; status.className = 'send-status ' + (cls || ''); }
+      var formDirty = false;
+      document.getElementById('orc-form').addEventListener('input', function () { formDirty = true; });
+      function guardDirty() {
+        if (formDirty) { say('Você tem alterações não salvas. Salve antes de enviar, senão o cliente recebe a versão anterior.', 'err'); return true; }
+        return false;
+      }
+
+      document.querySelectorAll('[data-send]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (guardDirty()) return;
+          var canal = btn.getAttribute('data-send');
+          btn.disabled = true;
+          say('Enviando...');
+          fetch('/api/admin/orcamentos/<%= o.id %>/enviar', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canal: canal })
+          }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+            .then(function (x) {
+              if (x.ok) say(canal === 'email' ? 'Orçamento enviado por e-mail! ✅' : 'Orçamento enviado no WhatsApp! ✅', 'good');
+              else say(x.j.error || 'Falha ao enviar.', 'err');
+            })
+            .catch(function () { say('Falha de conexão. Tente novamente.', 'err'); })
+            .finally(function () { btn.disabled = false; });
+        });
+      });
+
+      document.getElementById('wa-manual').addEventListener('click', function (e) {
+        if (guardDirty()) { e.preventDefault(); return; }
+        fetch('/api/admin/orcamentos/<%= o.id %>/enviar', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canal: 'whatsapp-manual' })
+        }).catch(function () {});
+      });
+
+      document.getElementById('copy-link').addEventListener('click', function () {
+        var url = this.getAttribute('data-url');
+        (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+          .then(function () { say('Link copiado: ' + url, 'good'); })
+          .catch(function () { window.prompt('Copie o link:', url); });
+      });
+
+      document.getElementById('share-pdf').addEventListener('click', function () {
+        if (guardDirty()) return;
+        say('Gerando PDF...');
+        fetch('/admin/orcamentos/<%= o.id %>/pdf').then(function (r) { return r.blob(); }).then(function (blob) {
+          var file = new File([blob], <%- JSON.stringify('orcamento-' + o.numero + '.pdf') %>, { type: 'application/pdf' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            say('');
+            return navigator.share({ files: [file], title: 'Orçamento <%= o.numero %>' });
+          }
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+          say('Seu navegador não compartilha arquivos, então o PDF foi baixado.', 'good');
+        }).catch(function (err) { if (err && err.name !== 'AbortError') say('Não foi possível compartilhar.', 'err'); });
+      });
+      <% } %>
+    })();
+  </script>
+</body>
+</html>

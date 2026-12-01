@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Orçamentos - Painel Admin - <%= eventInfo.name %></title>
+  <%- include('partials/head') %>
+  <style>
+    .orc-new { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .orc-new a { text-decoration: none; }
+    .orc-brand { display: block; border: 1.5px solid var(--card-border); border-radius: 6px; padding: 16px; background: #111; color: var(--text); transition: border-color .15s, transform .15s; }
+    .orc-brand:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .orc-brand strong { display: block; font-family: 'Bricolage Grotesque', sans-serif; font-size: 18px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+    .orc-brand span { font-size: 13px; color: var(--text-dim); }
+    .orc-stripe { height: 4px; background: linear-gradient(90deg, #EC1C8C 0 33.3%, #E5A71B 33.3% 66.6%, #1E8FE5 66.6%); border-radius: 2px; margin: 0 0 18px; }
+    .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: .04em; }
+    .pill-rascunho { background: #2a2a2a; color: #cfcfcf; }
+    .pill-enviado { background: rgba(30, 143, 229, .18); color: #7cc0f5; }
+    .pill-aprovado { background: rgba(34, 197, 94, .18); color: #86efac; }
+    .pill-recusado { background: rgba(239, 68, 68, .18); color: #fca5a5; }
+    .pill-brand { background: rgba(236, 28, 140, .16); color: #f78ac4; }
+    .orc-table td, .orc-table th { white-space: nowrap; }
+    .orc-table td.cli { white-space: normal; min-width: 160px; }
+    .mini-btn { margin: 0; width: auto; padding: 6px 10px; font-size: 12px; }
+    .ok { background: rgba(34, 197, 94, .15); border: 1px solid rgba(34, 197, 94, .4); color: #bbf7d0; padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 14px; }
+    .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .cfg-grid .full { grid-column: 1 / -1; }
+    textarea.ta { background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; padding: 10px 12px; color: var(--text); font: inherit; font-size: 14px; min-height: 70px; }
+    @media (max-width: 560px) { .orc-new, .cfg-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.name %>" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form">
+        <button type="submit" class="link-btn">Sair</button>
+      </form>
+    </header>
+
+    <%- include('partials/orcamentos_nav') %>
+
+    <main class="card">
+      <h3 style="margin-top:0">Novo orçamento</h3>
+      <div class="orc-stripe"></div>
+      <% if (ok === 'excluido') { %><div class="ok">Orçamento excluído.</div><% } %>
+      <% if (ok === 'config') { %><div class="ok">Dados padrão salvos.</div><% } %>
+      <div class="orc-new">
+        <a href="/admin/orcamentos/novo?marca=djdee" class="orc-brand"><strong>DJ Dee</strong><span>Agenda do DJ: casamento, aniversário, formatura, corporativo, igreja...</span></a>
+        <a href="/admin/orcamentos/novo?marca=crewolada" class="orc-brand"><strong>Festa Crewolada</strong><span>A festa completa: produção, line-up, estrutura e experiência Crewolada.</span></a>
+      </div>
+    </main>
+
+    <main class="card">
+      <div class="stats-row" style="margin-bottom:18px">
+        <div class="stat-box"><span class="stat-label">Orçamentos</span><span class="stat-value"><%= stats.total %></span></div>
+        <div class="stat-box"><span class="stat-label">Aguardando resposta</span><span class="stat-value"><%= stats.abertos %></span></div>
+        <div class="stat-box"><span class="stat-label">Aprovados</span><span class="stat-value"><%= stats.aprovados %></span></div>
+        <div class="stat-box"><span class="stat-label">Valor aprovado</span><span class="stat-value"><%= stats.valorAprovado %></span></div>
+      </div>
+
+      <% if (!lista.length) { %>
+        <p class="hint">Nenhum orçamento ainda. Escolha DJ Dee ou Festa Crewolada acima para criar o primeiro.</p>
+      <% } else { %>
+        <label style="margin:0 0 12px; display:block">
+          Buscar
+          <input type="text" id="orc-search" placeholder="Cliente, número, cidade..." />
+        </label>
+        <div class="table-wrap">
+          <table class="orc-table" id="orc-table">
+            <thead><tr><th>Nº</th><th>Marca</th><th>Cliente</th><th>Evento</th><th>Total</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <% lista.forEach(function(o) { %>
+                <tr data-search="<%= [o.numero, o.cliente.nome, o.cliente.empresa, o.evento.tipo, o.evento.cidade, o.evento.local].join(' ').toLowerCase() %>">
+                  <td><a href="/admin/orcamentos/<%= o.id %>" style="color:var(--accent); font-weight:700"><%= o.numero %></a></td>
+                  <td><span class="pill pill-brand"><%= o.marcaLabel %></span></td>
+                  <td class="cli"><%= o.cliente.nome %><% if (o.cliente.empresa) { %><br><small style="color:var(--text-dim)"><%= o.cliente.empresa %></small><% } %></td>
+                  <td><%= o.evento.tipo || '-' %><br><small style="color:var(--text-dim)"><%= o.dataLabel || 'sem data' %><%= o.evento.cidade ? ' · ' + o.evento.cidade : '' %></small></td>
+                  <td><strong><%= o.totalLabel %></strong></td>
+                  <td>
+                    <form action="/admin/orcamentos/<%= o.id %>/status" method="POST" style="margin:0">
+                      <input type="hidden" name="voltar" value="lista" />
+                      <select name="status" onchange="this.form.submit()" class="pill pill-<%= o.status %>" style="border:none; cursor:pointer">
+                        <% Object.keys(statusList).forEach(function(k) { %>
+                          <option value="<%= k %>" <%= o.status === k ? 'selected' : '' %>><%= statusList[k] %></option>
+                        <% }) %>
+                      </select>
+                    </form>
+                  </td>
+                  <td style="display:flex; gap:6px">
+                    <a href="/admin/orcamentos/<%= o.id %>"><button type="button" class="btn-secondary mini-btn">Abrir</button></a>
+                    <a href="/admin/orcamentos/<%= o.id %>/pdf" target="_blank"><button type="button" class="btn-secondary mini-btn">PDF</button></a>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </main>
+
+    <main class="card">
+      <details>
+        <summary style="cursor:pointer; font-family:'Bricolage Grotesque',sans-serif; text-transform:uppercase; letter-spacing:.04em; font-weight:700">Dados padrão do PDF</summary>
+        <p class="hint" style="text-align:left">Contatos do rodapé e textos que já vêm preenchidos em todo orçamento novo.</p>
+        <form action="/admin/orcamentos/config" method="POST" class="cfg-grid">
+          <label>Assinatura (responsável)<input name="responsavel" value="<%= config.responsavel %>" /></label>
+          <label>WhatsApp de contato<input name="whatsapp" value="<%= config.whatsapp %>" placeholder="(11) 99999-9999" /></label>
+          <label>E-mail de contato<input name="email" value="<%= config.email %>" /></label>
+          <label>Instagram<input name="instagram" value="<%= config.instagram %>" /></label>
+          <label>Site<input name="site" value="<%= config.site %>" /></label>
+          <label>Validade padrão (dias)<input type="number" min="1" max="365" name="validadeDias" value="<%= config.validadeDias %>" /></label>
+          <label class="full">Condições de pagamento padrão<textarea class="ta" name="condicoes"><%= config.condicoes %></textarea></label>
+          <label class="full">Observações padrão<textarea class="ta" name="observacoes"><%= config.observacoes %></textarea></label>
+          <div class="full"><button type="submit">Salvar dados padrão</button></div>
+        </form>
+      </details>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var input = document.getElementById('orc-search');
+      if (!input) return;
+      var rows = document.querySelectorAll('#orc-table tbody tr');
+      input.addEventListener('input', function () {
+        var q = input.value.trim().toLowerCase();
+        rows.forEach(function (r) { r.style.display = !q || r.dataset.search.indexOf(q) !== -1 ? '' : 'none'; });
+      });
+    })();
+  </script>
+</body>
+</html>

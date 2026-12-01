@@ -1,0 +1,726 @@
+const crypto = require('crypto');
+const path = require('path');
+const axios = require('axios');
+const PDFDocument = require('pdfkit');
+const store = require('./store');
+const { normalizePhone } = require('./n8n');
+
+// ---------------------------------------------------------------------
+// Orçamentos (quotes) for bookings of DJ Dee or a Festa Crewolada.
+// Stored in data/db.json under `orcamentos` (by id), with a running
+// sequence in `orcamentosSeq` and the editable defaults/contacts printed
+// on every PDF in `orcamentosConfig`.
+// ---------------------------------------------------------------------
+
+const LOGO = path.join(__dirname, '..', 'public', 'img', 'logo.jpg');
+
+// Crewolada palette: black, gold and the pink/blue of the mascot's glasses.
+const C = {
+  black: '#000000',
+  ink: '#161616',
+  gold: '#E5A71B',
+  goldHi: '#F6C441',
+  pink: '#EC1C8C',
+  blue: '#1E8FE5',
+  dim: '#6b6b6b',
+  line: '#e6e0d4',
+  zebra: '#faf6ec',
+};
+
+const MARCAS = {
+  djdee: {
+    id: 'djdee',
+    label: 'DJ Dee',
+    titulo: 'DJ DEE',
+    subtitulo: 'Agenda · Apresentação de DJ',
+    presets: [
+      'Apresentação DJ Dee (set de 2h)',
+      'Hora adicional de apresentação',
+      'Sonorização (caixas, mesa e microfone)',
+      'Iluminação de pista',
+      'Efeitos (fumaça / CO2 / confete)',
+      'Deslocamento e logística',
+    ],
+  },
+  crewolada: {
+    id: 'crewolada',
+    label: 'Festa Crewolada',
+    titulo: 'FESTA CREWOLADA',
+    subtitulo: 'Produção de evento · Experiência Crewolada',
+    presets: [
+      'Festa Crewolada completa (produção + line-up)',
+      'Line-up de DJs Crewolada',
+      'Sonorização e estrutura de palco',
+      'Iluminação e efeitos especiais',
+      'Cenografia e identidade visual Crewolada',
+      'Equipe de produção e apoio',
+      'Ativações e brindes Crewolada',
+    ],
+  },
+};
+
+const STATUS = {
+  rascunho: 'Rascunho',
+  enviado: 'Enviado',
+  aprovado: 'Aprovado',
+  recusado: 'Recusado',
+};
+
+const DEFAULT_CONFIG = {
+  responsavel: 'Dee',
+  whatsapp: '',
+  email: '',
+  instagram: '@crewolada',
+  site: 'crewolada.com',
+  validadeDias: 15,
+  condicoes: '50% na assinatura para reserva da data e 50% até 3 dias antes do evento, via Pix ou transferência.',
+  observacoes: 'A data só fica reservada após a confirmação do sinal. Alimentação e camarim para a equipe por conta do contratante.',
+};
+
+function getConfig(db) {
+  return { ...DEFAULT_CONFIG, ...(db.orcamentosConfig || {}) };
+}
+
+function brl(value) {
+  const n = Number(value || 0);
+  return `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// Accepts "1.500,00", "1500,5", "1500.50", "R$ 2.000".
+function parseMoney(raw) {
+  let s = String(raw == null ? '' : raw).replace(/[^\d,.-]/g, '');
+  if (!s) return 0;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function toArray(v) {
+  if (v === undefined || v === null) return [];
+  return Array.isArray(v) ? v : [v];
+}
+
+function clean(v, max = 500) {
+  return String(v == null ? '' : v).trim().slice(0, max);
+}
+
+function calcTotals(o) {
+  const subtotal = (o.itens || []).reduce((s, it) => s + Number(it.qtd || 0) * Number(it.valor || 0), 0);
+  const deslocamento = Number(o.deslocamento || 0);
+  const desconto = Number(o.desconto || 0);
+  const total = Math.max(0, subtotal + deslocamento - desconto);
+  return {
+    subtotal: Math.round(subtotal * 100) / 100,
+    deslocamento,
+    desconto,
+    total: Math.round(total * 100) / 100,
+  };
+}
+
+function formatDateBr(iso) {
+  if (!iso) return '';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(iso);
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+function formatDateLong(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return `${formatDateBr(iso)} (${DIAS[d.getUTCDay()]})`;
+}
+
+function todayIsoBrasilia() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return parts; // YYYY-MM-DD
+}
+
+function addDaysIso(iso, days) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + Number(days || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+
+// Builds a quote object from the admin form body (urlencoded, items as
+// parallel arrays item_descricao[] / item_qtd[] / item_valor[]).
+function fromForm(body, existing) {
+  const descricoes = toArray(body['item_descricao']);
+  const qtds = toArray(body['item_qtd']);
+  const valores = toArray(body['item_valor']);
+  const detalhes = toArray(body['item_detalhe']);
+  const itens = [];
+  descricoes.forEach((desc, i) => {
+    const descricao = clean(desc, 200);
+    if (!descricao) return;
+    const qtd = Math.max(0, Number(String(qtds[i] || '1').replace(',', '.')) || 0) || 1;
+    itens.push({ descricao, detalhe: clean(detalhes[i], 300), qtd, valor: parseMoney(valores[i]) });
+  });
+
+  return {
+    ...(existing || {}),
+    marca: MARCAS[body.marca] ? body.marca : 'djdee',
+    status: STATUS[body.status] ? body.status : (existing && existing.status) || 'rascunho',
+    cliente: {
+      nome: clean(body.cliente_nome, 120),
+      empresa: clean(body.cliente_empresa, 120),
+      documento: clean(body.cliente_documento, 30),
+      email: clean(body.cliente_email, 160),
+      whatsapp: clean(body.cliente_whatsapp, 30),
+    },
+    evento: {
+      tipo: clean(body.evento_tipo, 120),
+      data: /^\d{4}-\d{2}-\d{2}$/.test(body.evento_data || '') ? body.evento_data : '',
+      inicio: clean(body.evento_inicio, 5),
+      fim: clean(body.evento_fim, 5),
+      local: clean(body.evento_local, 160),
+      cidade: clean(body.evento_cidade, 80),
+      convidados: clean(body.evento_convidados, 20),
+    },
+    itens,
+    deslocamento: parseMoney(body.deslocamento),
+    desconto: parseMoney(body.desconto),
+    emissao: /^\d{4}-\d{2}-\d{2}$/.test(body.emissao || '') ? body.emissao : (existing && existing.emissao) || todayIsoBrasilia(),
+    validadeDias: Math.max(1, Math.min(365, parseInt(body.validadeDias, 10) || 15)),
+    condicoes: clean(body.condicoes, 1500),
+    observacoes: clean(body.observacoes, 2000),
+  };
+}
+
+function validate(o) {
+  if (!o.cliente.nome) return 'Informe o nome do cliente.';
+  if (!o.itens.length) return 'Adicione pelo menos um item ao orçamento.';
+  return '';
+}
+
+function nextNumero(db, emissaoIso) {
+  db.orcamentosSeq = (db.orcamentosSeq || 0) + 1;
+  const year = String(emissaoIso || todayIsoBrasilia()).slice(0, 4);
+  return `ORC-${year}-${String(db.orcamentosSeq).padStart(3, '0')}`;
+}
+
+function publicUrl(o) {
+  return `${String(process.env.BASE_URL || '').replace(/\/$/, '')}/orcamento/${o.token}`;
+}
+
+function fileNameFor(o) {
+  const nome = String(o.cliente.nome || 'cliente')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+  return `orcamento-${o.numero}-${nome}.pdf`;
+}
+
+// ---------------------------------------------------------------------
+// PDF
+// ---------------------------------------------------------------------
+function buildOrcamentoPdf(o, config) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: `Orçamento ${o.numero}`, Author: 'Crewolada' } });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const marca = MARCAS[o.marca] || MARCAS.djdee;
+    const totals = calcTotals(o);
+    const W = doc.page.width;
+    const H = doc.page.height;
+    const L = 44;
+    const CW = W - L * 2;
+    const FOOTER_H = 60;
+    const BOTTOM = H - FOOTER_H - 16;
+    const validade = addDaysIso(o.emissao, o.validadeDias);
+
+    function stripe(y, h = 5) {
+      const third = W / 3;
+      doc.rect(0, y, third, h).fill(C.pink);
+      doc.rect(third, y, third, h).fill(C.gold);
+      doc.rect(third * 2, y, W - third * 2, h).fill(C.blue);
+    }
+
+    function footer() {
+      const y = H - FOOTER_H;
+      stripe(y, 4);
+      doc.rect(0, y + 4, W, FOOTER_H - 4).fill(C.black);
+      const contatos = [
+        config.whatsapp && `WhatsApp ${config.whatsapp}`,
+        config.email,
+        config.instagram,
+        config.site,
+      ].filter(Boolean).join('   ·   ');
+      doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(10)
+        .text(marca.id === 'djdee' ? `${marca.titulo}  ·  CREWOLADA` : marca.titulo, L, y + 15, { width: CW, align: 'center', characterSpacing: 1.5 });
+      doc.fillColor('#d9d9d9').font('Helvetica').fontSize(8.5)
+        .text(contatos, L, y + 32, { width: CW, align: 'center' });
+    }
+
+    function smallHeader() {
+      doc.rect(0, 0, W, 54).fill(C.black);
+      doc.image(LOGO, L - 6, 3, { width: 48, height: 48 });
+      doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(13).text(`ORÇAMENTO ${o.numero}`, L, 20, { width: CW, align: 'right' });
+      stripe(54, 3);
+      return 80;
+    }
+
+    let y;
+    function ensure(space) {
+      if (y + space <= BOTTOM) return;
+      footer();
+      doc.addPage({ size: 'A4', margin: 0 });
+      y = smallHeader();
+    }
+
+    // ---- header ----
+    const HEAD_H = 150;
+    doc.rect(0, 0, W, HEAD_H).fill(C.black);
+    doc.image(LOGO, L - 12, 8, { width: 134, height: 134 });
+    doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(9)
+      .text(marca.titulo, 220, 30, { width: W - 220 - L, align: 'right', characterSpacing: 3 });
+    doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(34)
+      .text('ORÇAMENTO', 220, 44, { width: W - 220 - L, align: 'right' });
+    doc.fillColor('#bdbdbd').font('Helvetica').fontSize(9.5)
+      .text(marca.subtitulo, 220, 84, { width: W - 220 - L, align: 'right' });
+    doc.fillColor(C.goldHi).font('Helvetica-Bold').fontSize(10)
+      .text(`Nº ${o.numero}`, 220, 104, { width: W - 220 - L, align: 'right' });
+    doc.fillColor('#bdbdbd').font('Helvetica').fontSize(9)
+      .text(`Emitido em ${formatDateBr(o.emissao)}  ·  Válido até ${formatDateBr(validade)}`, 220, 120, { width: W - 220 - L, align: 'right' });
+    stripe(HEAD_H, 6);
+
+    y = HEAD_H + 26;
+
+    // ---- client / event boxes ----
+    function infoBox(x, w, title, rows) {
+      let yy = y;
+      doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(9).text(title, x, yy, { width: w, characterSpacing: 1.5 });
+      yy += 14;
+      doc.moveTo(x, yy).lineTo(x + w, yy).strokeColor(C.gold).lineWidth(1.2).stroke();
+      yy += 8;
+      rows.filter((r) => r[1]).forEach(([label, value]) => {
+        doc.fillColor(C.dim).font('Helvetica').fontSize(8).text(label.toUpperCase(), x, yy, { width: w, characterSpacing: 0.6 });
+        yy += 10;
+        doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(10.5).text(value, x, yy, { width: w });
+        yy += doc.heightOfString(value, { width: w }) + 6;
+      });
+      return yy;
+    }
+
+    const colW = (CW - 28) / 2;
+    const cli = o.cliente;
+    const ev = o.evento;
+    const horario = ev.inicio ? `${ev.inicio}${ev.fim ? ` às ${ev.fim}` : ''}` : '';
+    const yA = infoBox(L, colW, 'CLIENTE', [
+      ['Nome', cli.nome],
+      ['Empresa', cli.empresa],
+      ['CPF / CNPJ', cli.documento],
+      ['WhatsApp', cli.whatsapp],
+      ['E-mail', cli.email],
+    ]);
+    const yB = infoBox(L + colW + 28, colW, 'EVENTO', [
+      ['Tipo de evento', ev.tipo],
+      ['Data', formatDateLong(ev.data)],
+      ['Horário', horario],
+      ['Local', [ev.local, ev.cidade].filter(Boolean).join(' - ')],
+      ['Convidados', ev.convidados ? `${ev.convidados} pessoas (estimado)` : ''],
+    ]);
+    y = Math.max(yA, yB) + 12;
+
+    // ---- items table ----
+    const cols = [
+      { key: 'descricao', label: 'DESCRIÇÃO', w: CW - 60 - 90 - 95, align: 'left' },
+      { key: 'qtd', label: 'QTD', w: 60, align: 'center' },
+      { key: 'valor', label: 'VALOR UNIT.', w: 90, align: 'right' },
+      { key: 'total', label: 'TOTAL', w: 95, align: 'right' },
+    ];
+    function tableHead() {
+      doc.rect(L, y, CW, 24).fill(C.black);
+      let x = L;
+      cols.forEach((c) => {
+        doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(8.5)
+          .text(c.label, x + 10, y + 8, { width: c.w - 20, align: c.align, characterSpacing: 1 });
+        x += c.w;
+      });
+      y += 24;
+    }
+
+    ensure(60);
+    tableHead();
+    o.itens.forEach((it, i) => {
+      const descW = cols[0].w - 20;
+      doc.font('Helvetica-Bold').fontSize(10);
+      let h = doc.heightOfString(it.descricao, { width: descW });
+      if (it.detalhe) {
+        doc.font('Helvetica').fontSize(8.5);
+        h += 3 + doc.heightOfString(it.detalhe, { width: descW });
+      }
+      const rowH = Math.max(28, h + 16);
+      if (y + rowH > BOTTOM) {
+        ensure(rowH + 30);
+        tableHead();
+      }
+      if (i % 2 === 0) doc.rect(L, y, CW, rowH).fill(C.zebra);
+      let x = L;
+      doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(10).text(it.descricao, x + 10, y + 8, { width: descW });
+      if (it.detalhe) {
+        const dh = doc.heightOfString(it.descricao, { width: descW });
+        doc.fillColor(C.dim).font('Helvetica').fontSize(8.5).text(it.detalhe, x + 10, y + 8 + dh + 3, { width: descW });
+      }
+      x += cols[0].w;
+      const qtdLabel = Number.isInteger(it.qtd) ? String(it.qtd) : String(it.qtd).replace('.', ',');
+      doc.fillColor(C.ink).font('Helvetica').fontSize(10).text(qtdLabel, x + 10, y + 8, { width: cols[1].w - 20, align: 'center' });
+      x += cols[1].w;
+      doc.text(brl(it.valor), x + 6, y + 8, { width: cols[2].w - 16, align: 'right' });
+      x += cols[2].w;
+      doc.font('Helvetica-Bold').text(brl(it.qtd * it.valor), x + 6, y + 8, { width: cols[3].w - 16, align: 'right' });
+      y += rowH;
+      doc.moveTo(L, y).lineTo(L + CW, y).strokeColor(C.line).lineWidth(0.6).stroke();
+    });
+
+    // ---- totals ----
+    y += 14;
+    const rows = [['Subtotal', brl(totals.subtotal)]];
+    if (totals.deslocamento) rows.push(['Deslocamento / logística', brl(totals.deslocamento)]);
+    if (totals.desconto) rows.push(['Desconto', `- ${brl(totals.desconto)}`]);
+    ensure(rows.length * 18 + 60);
+    const TX = L + CW - 250;
+    // Left of the totals: validity note and signature (uses the empty space).
+    const SW = TX - 12 - L - 24;
+    const yTop = y;
+    doc.fillColor(C.dim).font('Helvetica').fontSize(9)
+      .text(`Válido até ${formatDateBr(validade)}. Para confirmar, é só responder aprovando que a sua data fica reservada.`, L, yTop, { width: SW, lineGap: 2 });
+    if (config.responsavel) {
+      const sy = Math.max(doc.y + 14, yTop + 40);
+      doc.moveTo(L, sy).lineTo(L + Math.min(SW, 170), sy).strokeColor(C.gold).lineWidth(1).stroke();
+      doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(11).text(config.responsavel, L, sy + 6, { width: SW });
+      doc.fillColor(C.dim).font('Helvetica').fontSize(8.5).text(marca.id === 'djdee' ? `${marca.label} · Crewolada` : marca.label, L, doc.y + 1, { width: SW });
+    }
+    const ySign = doc.y;
+    rows.forEach(([label, value]) => {
+      doc.fillColor(C.dim).font('Helvetica').fontSize(10).text(label, TX, y, { width: 140 });
+      doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(10).text(value, TX + 140, y, { width: 110, align: 'right' });
+      y += 18;
+    });
+    y += 4;
+    doc.rect(TX - 12, y, 262, 40).fill(C.black);
+    doc.rect(TX - 12, y, 5, 40).fill(C.gold);
+    doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11).text('TOTAL', TX + 4, y + 14, { width: 100, characterSpacing: 2 });
+    doc.fillColor(C.goldHi).font('Helvetica-Bold').fontSize(18).text(brl(totals.total), TX + 90, y + 11, { width: 150, align: 'right' });
+    y = Math.max(y + 54, ySign + 20);
+
+    // ---- text sections ----
+    function textSection(title, text) {
+      if (!text) return;
+      doc.font('Helvetica').fontSize(9.5);
+      const h = doc.heightOfString(text, { width: CW, lineGap: 3 });
+      ensure(Math.min(h, 120) + 26);
+      doc.fillColor(C.gold).font('Helvetica-Bold').fontSize(9).text(title, L, y, { width: CW, characterSpacing: 1.5 });
+      y += 14;
+      doc.moveTo(L, y).lineTo(L + CW, y).strokeColor(C.gold).lineWidth(1.2).stroke();
+      y += 8;
+      doc.fillColor(C.ink).font('Helvetica').fontSize(9.5).text(text, L, y, { width: CW, lineGap: 3 });
+      y = doc.y + 14;
+    }
+    textSection('CONDIÇÕES DE PAGAMENTO', o.condicoes);
+    textSection('OBSERVAÇÕES', o.observacoes);
+
+    footer();
+    doc.end();
+  });
+}
+
+// ---------------------------------------------------------------------
+// Messages and sending
+// ---------------------------------------------------------------------
+function buildMensagem(o) {
+  const marca = MARCAS[o.marca] || MARCAS.djdee;
+  const totals = calcTotals(o);
+  const primeiro = String(o.cliente.nome || '').split(' ')[0] || 'tudo bem';
+  const data = o.evento.data ? ` para o dia ${formatDateBr(o.evento.data)}` : '';
+  return (
+    `Oi ${primeiro}! Segue o orçamento ${marca.id === 'djdee' ? 'do DJ Dee' : 'da Festa Crewolada'}${data}.\n\n` +
+    `Orçamento: ${o.numero}\n` +
+    `Valor total: ${brl(totals.total)}\n` +
+    `Válido até: ${formatDateBr(addDaysIso(o.emissao, o.validadeDias))}\n\n` +
+    `Ver o PDF: ${publicUrl(o)}\n\n` +
+    'Qualquer dúvida é só chamar. Bora fazer essa festa acontecer! 🎧'
+  );
+}
+
+function adminWhatsappLink(o) {
+  const phone = o.cliente.whatsapp ? normalizePhone(o.cliente.whatsapp) : '';
+  return `https://wa.me/${phone}?text=${encodeURIComponent(buildMensagem(o))}`;
+}
+
+// Same n8n webhook that delivers tickets/receipts (PDF attached), so the
+// e-mail goes out from the Crewolada Gmail and WhatsApp from the instance.
+async function sendOrcamento(o, config, canal) {
+  const webhookUrl = process.env.N8N_WEBHOOK_URL;
+  if (!webhookUrl) throw new Error('N8N_WEBHOOK_URL não configurada.');
+  if (canal === 'email' && !o.cliente.email) throw new Error('O cliente não tem e-mail cadastrado.');
+  if (canal === 'whatsapp' && !o.cliente.whatsapp) throw new Error('O cliente não tem WhatsApp cadastrado.');
+  const marca = MARCAS[o.marca] || MARCAS.djdee;
+  const pdf = await buildOrcamentoPdf(o, config);
+  await axios.post(
+    webhookUrl,
+    {
+      nome: o.cliente.nome,
+      email: o.cliente.email,
+      nomeLote: `Orçamento ${marca.label}`,
+      codigo: o.numero,
+      numeroSorteio: '',
+      whatsapp: o.cliente.whatsapp ? normalizePhone(o.cliente.whatsapp) : '',
+      pdfBase64: pdf.toString('base64'),
+      fileName: fileNameFor(o),
+      mensagemPersonalizada: buildMensagem(o),
+      assunto: `Orçamento ${o.numero} - ${marca.label}`,
+      origem: 'orcamento',
+      canal,
+    },
+    { timeout: 20000 }
+  );
+}
+
+// ---------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------
+function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay }) {
+  function view(o) {
+    const totals = calcTotals(o);
+    return {
+      ...o,
+      totals,
+      totalLabel: brl(totals.total),
+      marcaLabel: (MARCAS[o.marca] || MARCAS.djdee).label,
+      statusLabel: STATUS[o.status] || o.status,
+      dataLabel: formatDateBr(o.evento && o.evento.data),
+      validadeLabel: formatDateBr(addDaysIso(o.emissao, o.validadeDias)),
+      publicUrl: publicUrl(o),
+      waLink: adminWhatsappLink(o),
+      envios: (o.envios || []).map((e) => ({ ...e, atLabel: formatDatetimeBrasiliaDisplay(e.at) })),
+    };
+  }
+
+  function renderForm(res, { o, isNew, error = '', ok = '' }) {
+    const db = store.load();
+    res.render('admin_orcamento_form', {
+      eventInfo,
+      o: view(o),
+      isNew,
+      error,
+      ok,
+      marcas: MARCAS,
+      statusList: STATUS,
+      config: getConfig(db),
+      n8nOk: Boolean(process.env.N8N_WEBHOOK_URL),
+    });
+  }
+
+  function blank(db, marca) {
+    const config = getConfig(db);
+    return {
+      id: '',
+      numero: '',
+      token: '',
+      marca: MARCAS[marca] ? marca : 'djdee',
+      status: 'rascunho',
+      cliente: { nome: '', empresa: '', documento: '', email: '', whatsapp: '' },
+      evento: { tipo: '', data: '', inicio: '', fim: '', local: '', cidade: '', convidados: '' },
+      itens: [{ descricao: (MARCAS[marca] || MARCAS.djdee).presets[0], detalhe: '', qtd: 1, valor: 0 }],
+      deslocamento: 0,
+      desconto: 0,
+      emissao: todayIsoBrasilia(),
+      validadeDias: config.validadeDias,
+      condicoes: config.condicoes,
+      observacoes: config.observacoes,
+      envios: [],
+    };
+  }
+
+  app.get('/admin/orcamentos', requireAdminAuth, (req, res) => {
+    const db = store.load();
+    const all = Object.values(db.orcamentos || {})
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(view);
+    const sum = (list) => list.reduce((s, o) => s + o.totals.total, 0);
+    const stats = {
+      total: all.length,
+      abertos: all.filter((o) => o.status === 'enviado').length,
+      aprovados: all.filter((o) => o.status === 'aprovado').length,
+      valorAprovado: brl(sum(all.filter((o) => o.status === 'aprovado'))),
+      valorAberto: brl(sum(all.filter((o) => o.status === 'enviado' || o.status === 'rascunho'))),
+    };
+    res.render('admin_orcamentos', {
+      eventInfo,
+      lista: all,
+      stats,
+      config: getConfig(db),
+      statusList: STATUS,
+      ok: req.query.ok || '',
+    });
+  });
+
+  app.post('/admin/orcamentos/config', requireAdminAuth, async (req, res) => {
+    const b = req.body;
+    await store.withDb((db) => {
+      db.orcamentosConfig = {
+        responsavel: clean(b.responsavel, 80),
+        whatsapp: clean(b.whatsapp, 30),
+        email: clean(b.email, 160),
+        instagram: clean(b.instagram, 60),
+        site: clean(b.site, 80),
+        validadeDias: Math.max(1, Math.min(365, parseInt(b.validadeDias, 10) || 15)),
+        condicoes: clean(b.condicoes, 1500),
+        observacoes: clean(b.observacoes, 2000),
+      };
+    });
+    res.redirect('/admin/orcamentos?ok=config');
+  });
+
+  app.get('/admin/orcamentos/novo', requireAdminAuth, (req, res) => {
+    const db = store.load();
+    renderForm(res, { o: blank(db, req.query.marca), isNew: true });
+  });
+
+  app.post('/admin/orcamentos/novo', requireAdminAuth, async (req, res) => {
+    const db0 = store.load();
+    const o = fromForm(req.body, blank(db0, req.body.marca));
+    const error = validate(o);
+    if (error) return renderForm(res, { o, isNew: true, error });
+    const id = crypto.randomUUID();
+    await store.withDb((db) => {
+      db.orcamentos = db.orcamentos || {};
+      db.orcamentos[id] = {
+        ...o,
+        id,
+        numero: nextNumero(db, o.emissao),
+        token: crypto.randomBytes(16).toString('hex'),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        envios: [],
+      };
+    });
+    return res.redirect(`/admin/orcamentos/${id}?ok=criado`);
+  });
+
+  app.get('/admin/orcamentos/:id', requireAdminAuth, (req, res) => {
+    const db = store.load();
+    const o = (db.orcamentos || {})[req.params.id];
+    if (!o) return res.redirect('/admin/orcamentos');
+    const okMsg = { criado: 'Orçamento criado. Agora é só enviar!', salvo: 'Alterações salvas.' }[req.query.ok] || '';
+    return renderForm(res, { o, isNew: false, ok: okMsg });
+  });
+
+  app.post('/admin/orcamentos/:id', requireAdminAuth, async (req, res) => {
+    const db0 = store.load();
+    const existing = (db0.orcamentos || {})[req.params.id];
+    if (!existing) return res.redirect('/admin/orcamentos');
+    const o = fromForm(req.body, existing);
+    const error = validate(o);
+    if (error) return renderForm(res, { o, isNew: false, error });
+    await store.withDb((db) => {
+      if (!db.orcamentos || !db.orcamentos[req.params.id]) return;
+      db.orcamentos[req.params.id] = { ...o, updatedAt: new Date().toISOString() };
+    });
+    return res.redirect(`/admin/orcamentos/${req.params.id}?ok=salvo`);
+  });
+
+  app.post('/admin/orcamentos/:id/status', requireAdminAuth, async (req, res) => {
+    const status = STATUS[req.body.status] ? req.body.status : null;
+    if (status) {
+      await store.withDb((db) => {
+        const o = (db.orcamentos || {})[req.params.id];
+        if (o) { o.status = status; o.updatedAt = new Date().toISOString(); }
+      });
+    }
+    res.redirect(req.body.voltar === 'lista' ? '/admin/orcamentos' : `/admin/orcamentos/${req.params.id}`);
+  });
+
+  app.post('/admin/orcamentos/:id/duplicar', requireAdminAuth, async (req, res) => {
+    const id = crypto.randomUUID();
+    let found = false;
+    await store.withDb((db) => {
+      const src = (db.orcamentos || {})[req.params.id];
+      if (!src) return;
+      found = true;
+      const emissao = todayIsoBrasilia();
+      db.orcamentos[id] = {
+        ...JSON.parse(JSON.stringify(src)),
+        id,
+        numero: nextNumero(db, emissao),
+        token: crypto.randomBytes(16).toString('hex'),
+        status: 'rascunho',
+        emissao,
+        envios: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    res.redirect(found ? `/admin/orcamentos/${id}?ok=criado` : '/admin/orcamentos');
+  });
+
+  app.post('/admin/orcamentos/:id/excluir', requireAdminAuth, async (req, res) => {
+    await store.withDb((db) => {
+      if (db.orcamentos) delete db.orcamentos[req.params.id];
+    });
+    res.redirect('/admin/orcamentos?ok=excluido');
+  });
+
+  async function sendPdf(res, o, disposition) {
+    const db = store.load();
+    const buffer = await buildOrcamentoPdf(o, getConfig(db));
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', `${disposition}; filename="${fileNameFor(o)}"`);
+    res.set('Cache-Control', 'no-store');
+    return res.send(buffer);
+  }
+
+  app.get('/admin/orcamentos/:id/pdf', requireAdminAuth, async (req, res) => {
+    const o = (store.load().orcamentos || {})[req.params.id];
+    if (!o) return res.status(404).send('Orçamento não encontrado.');
+    return sendPdf(res, o, req.query.download ? 'attachment' : 'inline');
+  });
+
+  // Public link sent to the client (unguessable token, no admin login).
+  app.get('/orcamento/:token', async (req, res) => {
+    const token = String(req.params.token || '');
+    if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).send('Orçamento não encontrado.');
+    const o = Object.values(store.load().orcamentos || {}).find((x) => x.token === token);
+    if (!o) return res.status(404).send('Orçamento não encontrado.');
+    return sendPdf(res, o, 'inline');
+  });
+
+  app.post('/api/admin/orcamentos/:id/enviar', requireAdminAuth, async (req, res) => {
+    const db = store.load();
+    const o = (db.orcamentos || {})[req.params.id];
+    if (!o) return res.status(404).json({ error: 'Orçamento não encontrado.' });
+    const canal = ['email', 'whatsapp', 'whatsapp-manual'].includes(req.body.canal) ? req.body.canal : 'email';
+
+    if (canal !== 'whatsapp-manual') {
+      try {
+        await sendOrcamento(o, getConfig(db), canal);
+      } catch (err) {
+        console.error(`Erro ao enviar orçamento ${o.numero}:`, err.message);
+        const known = /^(O cliente|N8N_WEBHOOK_URL)/.test(err.message);
+        return res.status(known ? 400 : 502).json({ error: known ? err.message : 'Não foi possível enviar agora. Tente novamente.' });
+      }
+    }
+
+    await store.withDb((d) => {
+      const x = (d.orcamentos || {})[o.id];
+      if (!x) return;
+      x.envios = x.envios || [];
+      x.envios.push({ canal, at: new Date().toISOString() });
+      if (x.status === 'rascunho') x.status = 'enviado';
+    });
+    return res.json({ ok: true });
+  });
+}
+
+module.exports = {
+  registerOrcamentosRoutes,
+  buildOrcamentoPdf,
+  calcTotals,
+  parseMoney,
+  MARCAS,
+};
