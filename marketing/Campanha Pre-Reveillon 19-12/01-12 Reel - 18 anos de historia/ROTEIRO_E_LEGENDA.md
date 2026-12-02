@@ -67,3 +67,26 @@ Capa sugerida: `capa_reel_v2_editorial.jpg`.
 | 21,9–25,5s | Logo · Pré-Réveillon Crewolada · Data: SÁB 19.12 · Hora: 22H · Local: Bangu Atlético Clube · Ingressos: crewolada.com/prereveillon · Link na bio | Chamada para a compra |
 
 **Áudio:** um beat de black music/charme com batida forte. Os cortes de 1,5s, 2,25s, 3,0s e 3,9s devem cair na batida (no Instagram, arraste o início do áudio até alinhar).
+
+---
+
+## VERSÃO 3 — narrada, com fotos de 2008 e flyer (`reel_18_anos_v3_narrado.mp4`, 47,5s)
+Capa: `capa_reel_v3.jpg` · Texto da narração: `narracao_texto.txt`
+
+| Narração | Tela |
+|---|---|
+| "Duas mil e trezentas pessoas, numa noite só." | Logo Crewolada + 2.300 PESSOAS |
+| "Sem álcool." / "Sem cigarro." / "Com propósito." | Cortes secos: SEM ÁLCOOL · SEM CIGARRO · COM PROPÓSITO |
+| "Como? Volta comigo pra dois mil e oito." | COMO? |
+| "Seis de setembro de dois mil e oito." | Foto do DJ na primeira Crewolada + 06.09.2008 |
+| "Um DJ cristão, e uma pergunta simples:" | UM DJ CRISTÃO |
+| "Por que o jovem cristão não pode ter um evento pra se divertir, com música boa?" | A pergunta, linha a linha |
+| "Na primeira noite, cerca de cem pessoas." | ~100 pessoas |
+| "Dezoito anos depois, a pista continua cheia." | Linha do tempo 2008→2026 · 18 ANOS |
+| "A Crewolada não é apenas uma festa. É propósito." | A CREWOLADA NÃO É APENAS UMA FESTA. É PROPÓSITO! |
+| "E você faz parte disso." | Colagem com as fotos antigas da galera |
+| "Pré-Réveillon Crewolada. Sábado, dezenove de dezembro, no Bangu Atlético Clube." | Flyer oficial |
+| "Comenta ingresso, que eu te envio o link. Te vejo lá!" | COMENTA “INGRESSO” · TE VEJO LÁ! |
+
+**Legenda para esta versão:** troque o CTA final por: `Comenta "INGRESSO" que eu te envio o link 🎟️ Te vejo lá!`
+**Música:** no Instagram, adicione um beat de charme/black music e deixe o volume da música em ~15–20% para a narração ficar por cima.
