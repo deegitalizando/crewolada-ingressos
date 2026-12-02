@@ -45,3 +45,25 @@ Comenta "18" se você já viveu uma Crewolada 👇
 ## Stories do dia
 - Repostar o reel nos stories com a enquete "Você já foi numa Crewolada? SIM / AINDA NÃO"
 - Story "story_link.png" (pasta Stories extras) com o sticker de link
+
+---
+
+## VERSÃO 2 — editorial, com gancho forte (`reel_18_anos_v2_editorial.mp4`, 25,5s)
+Capa sugerida: `capa_reel_v2_editorial.jpg`.
+
+| Tempo | Tela | Função |
+|---|---|---|
+| 0,0–1,5s | "UMA NOITE. UMA FESTA." · contador sobe até **2.300 PESSOAS.** | **Gancho:** o resultado impressionante já no primeiro frame |
+| 1,5–2,25s | **SEM ÁLCOOL.** (fundo off-white) | Contradição 1, corte seco |
+| 2,25–3,0s | **SEM CIGARRO.** (fundo mostarda) | Contradição 2, corte seco |
+| 3,0–3,9s | **COM ORAÇÃO.** | Virada: a diferença da Crewolada |
+| 3,9–5,5s | **COMO?** · "Volta comigo pra 2008." | Pergunta que segura até o fim |
+| 5,5–7,8s | "Capítulo 01 / Setembro de 2008" · Campo Grande, Zona Oeste do Rio · **2008** | Início da história |
+| 7,8–10,2s | "O começo" · **UM DJ DA IGREJA** · "e uma pergunta simples." | Personagem |
+| 10,2–13,4s | “ **POR QUE ESCOLHER ENTRE A FÉ E UMA NOITE BOA DE MÚSICA?** | O propósito |
+| 13,4–16,0s | "A primeira noite" · **~100** pessoas · Local trocado dias antes. Som pago com empréstimo. | Superação |
+| 16,0–18,6s | "De 100 a 2.300 pessoas por noite" · linha do tempo 2008→2026 · **18 ANOS** · "e a pista continua cheia." | Crescimento |
+| 18,6–21,9s | **A CREWOLADA NÃO É APENAS UMA FESTA.** · FAMÍLIA · FÉ · PISTA | Mensagem da marca |
+| 21,9–25,5s | Logo · Pré-Réveillon Crewolada · Data: SÁB 19.12 · Hora: 22H · Local: Bangu Atlético Clube · Ingressos: crewolada.com/prereveillon · Link na bio | Chamada para a compra |
+
+**Áudio:** um beat de black music/charme com batida forte. Os cortes de 1,5s, 2,25s, 3,0s e 3,9s devem cair na batida (no Instagram, arraste o início do áudio até alinhar).
