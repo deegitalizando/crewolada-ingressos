@@ -1,4 +1,8 @@
-# 06/12: Reel: qual música não pode faltar na Crewolada?
+# Reel: qual música não pode faltar na Crewolada? (postar 04/12 às 18h)
+
+## ✅ NOVA VERSÃO: `reel_qual_musica_v2.mp4` (14s) + `capa_reel_v2.jpg`
+Mesmo visual do reel final. Sai sem música: coloque uma batida marcada no Instagram e alinhe os cortes (cada estilo dura 1s).
+
 
 **Formato:** Reel 9:16 (~13s) + stories interativos
 **Horário sugerido:** 19h
@@ -16,11 +20,12 @@ Cortes secos nos estilos (Charme, Rap, Soul, R&B, Hip Hop Gospel): coloque um á
 ```
 Qual música NÃO PODE faltar no dia 19? 🎶👇
 
-Charme, rap, soul, R&B, hip hop gospel... comenta a tua!
-A mais pedida entra no set do Pré-Réveillon. 🔥
+
+Charme, rap, soul, R&B, hip hop gospel... comenta a tua! Vem pra Crew!
+O DJ tá de olho nos comentários. 🔥
 
 📅 Sáb, 19/12 · 22h · Bangu Atlético Clube
-🎟️ crewolada.com/prereveillon
+🎟️ crewolada.com
 
 #Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu #BanguAtleticoClube #RioDeJaneiro
 ```
