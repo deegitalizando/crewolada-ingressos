@@ -34,37 +34,37 @@ const slides = [
   ['02_motivo_01.png', 'ink', `
     ${motivo(1)}
     <div class="t a" style="left:90px;top:270px;font-size:230px">18 ANOS</div>
-    <div class="t a mus" style="left:90px;top:490px;font-size:150px">DE HISTÓRIA</div>
-    ${print('foto1.jpg', 590, 700, 390, 4, '06.09.2008')}
-    <div class="t body" style="left:90px;width:460px;top:720px;font-size:36px">Começou em <b>6 de setembro de 2008</b>, com um DJ cristão e cerca de <b>100 pessoas</b>.<br><br>Hoje o recorde é de <b class="mus">2.300 numa noite só</b>.</div>
+    <div class="t a mus" style="left:90px;top:490px;font-size:150px">DE PISTA</div>
+    ${print('foto1.jpg', 590, 700, 390, 4, 'onde tudo começou')}
+    <div class="t body" style="left:90px;width:460px;top:720px;font-size:36px">Desde 2008 a Crewolada reúne a <b>juventude cristã do Rio</b> em torno da black music.<br><br>Uma história que <b class="mus">passa de geração em geração</b>.</div>
     ${next()}${hud(2)}`],
 
   // 3 — música
   ['03_motivo_02.png', 'bone', `
     ${motivo(2)}
-    <div class="t a" style="left:90px;top:290px;font-size:178px">MÚSICA BOA</div>
-    <div class="t a" style="left:90px;top:470px;font-size:178px">DE VERDADE</div>
+    <div class="t a" style="left:90px;top:290px;font-size:178px">O SOM QUE</div>
+    <div class="t a" style="left:90px;top:470px;font-size:178px">VOCÊ AMA</div>
     <div class="tags" style="top:700px"><span>CHARME</span><span>RAP</span><span>SOUL</span><span>R&amp;B</span><span>HIP HOP</span></div>
-    <div class="t serif" style="left:90px;right:90px;top:880px">“Por que o jovem cristão não pode ter um evento pra se divertir com música boa?”</div>
-    <div class="t body" style="left:90px;right:90px;top:1110px;font-size:34px">Foi essa pergunta que começou tudo.</div>
+    <div class="t serif" style="left:90px;right:90px;top:880px">Charme pra dançar junto, rap pra cantar alto, soul e R&amp;B pra fechar a noite.</div>
+    <div class="t body" style="left:90px;right:90px;top:1110px;font-size:34px">Só pedrada, do primeiro ao último som.</div>
     ${next()}${hud(3)}`],
 
   // 4 — sem álcool
   ['04_motivo_03.png', 'mustard', `
     ${motivo(3)}
-    <div class="t a" style="left:90px;top:290px;font-size:205px">SEM ÁLCOOL.</div>
-    <div class="t a" style="left:90px;top:500px;font-size:205px">SEM CIGARRO.</div>
-    <div class="t a" style="left:90px;top:710px;font-size:205px;color:#fff;-webkit-text-stroke:0">COM VIBE.</div>
-    <div class="t body" style="left:90px;right:90px;top:990px">A energia vem da pista, da música e da galera. <b>Uma noite em que todo mundo fica à vontade</b>, do começo ao fim.</div>
+    <div class="t a" style="left:90px;top:290px;font-size:205px">ZERO ÁLCOOL.</div>
+    <div class="t a" style="left:90px;top:500px;font-size:205px">ZERO CIGARRO.</div>
+    <div class="t a" style="left:90px;top:710px;font-size:205px;color:#fff;-webkit-text-stroke:0">100% PISTA.</div>
+    <div class="t body" style="left:90px;right:90px;top:990px">Chama a família, a galera da igreja e aquele amigo que nunca foi. <b>Aqui todo mundo fica à vontade.</b></div>
     ${next()}${hud(4)}`],
 
   // 5 — propósito
   ['05_motivo_04.png', 'ink', `
     ${bgph(3, '50% 30%')}
     ${motivo(4)}
-    <div class="t lab" style="left:90px;top:640px">A CREWOLADA NÃO É APENAS UMA FESTA.</div>
-    <div class="t a mus" style="left:90px;top:700px;font-size:230px">É PROPÓSITO.</div>
-    <div class="t body" style="left:90px;right:90px;top:960px">Mais de <b>20 mil pessoas</b> nas redes, uma família que se chama de <b>CrewLovers</b>. E você faz parte disso.</div>
+    <div class="t lab" style="left:90px;top:520px">ENCONTRO · AMIZADE · ALEGRIA</div>
+    <div class="t a mus" style="left:90px;top:580px;font-size:200px">MAIS QUE<br>UMA FESTA.</div>
+    <div class="t body" style="left:90px;right:90px;top:990px">É fé vivida com alegria. Quem vai uma vez <b>entende por que volta todo ano</b>.</div>
     ${next()}${hud(5)}`],
 
   // 6 — fechar o ano
@@ -72,9 +72,9 @@ const slides = [
     ${motivo(5)}
     ${print('foto4.jpg', 90, 250, 420, -4)}
     ${print('foto2.jpg', 570, 290, 410, 5)}
-    <div class="t a" style="left:90px;top:790px;font-size:140px">FECHAR 2026</div>
-    <div class="t a mus" style="left:90px;top:930px;font-size:140px">COM O TEU CREW</div>
-    <div class="t body" style="left:90px;right:90px;top:1095px">O último encontro do ano. Chama quem esteve contigo em 2026.</div>
+    <div class="t a" style="left:90px;top:780px;font-size:200px">VEM PRA</div>
+    <div class="t a mus" style="left:90px;top:960px;font-size:200px">CREW!</div>
+    <div class="t body" style="left:640px;right:90px;top:1000px;font-size:32px">O último encontro de 2026 é no Bangu. <b>Junta a galera e chega junto.</b></div>
     ${next('último →')}${hud(6)}`],
 
   // 7 — CTA
@@ -86,8 +86,8 @@ const slides = [
     <div class="t body" style="left:610px;right:80px;top:620px;font-size:34px">Bangu Atlético Clube<br>Rio de Janeiro</div>
     <div class="rule" style="top:800px"></div>
     <div class="t lab" style="left:90px;top:840px">INGRESSOS</div>
-    <div class="t a" style="left:90px;top:890px;font-size:96px">CREWOLADA.COM<span class="mus">/PRERÉVEILLON</span></div>
-    <div class="t serif" style="left:90px;right:90px;top:1040px;font-size:56px">salva e manda pro teu crew.</div>
+    <div class="t a" style="left:90px;top:890px;font-size:120px">CREWOLADA<span class="mus">.COM</span></div>
+    <div class="t serif" style="left:90px;right:90px;top:1050px;font-size:56px">vem pra Crew!</div>
     <div class="logo" style="right:90px;top:1030px;width:150px;height:124px;z-index:3"></div>
     ${hud(7, 'CREWOLADA — PRÉ-RÉVEILLON', 'TE VEJO LÁ', 'EST. 2008')}`],
 ];
