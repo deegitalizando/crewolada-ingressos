@@ -14,16 +14,17 @@ Postar as 7 imagens na ordem. Música no carrossel: um áudio de charme tranquil
 ```
 5 motivos pra você NÃO ficar de fora do Pré-Réveillon da Crewolada 👇
 
-1️⃣ 18 anos de pista, desde 2008
-2️⃣ Black music que respeita sua fé: charme, rap, soul, R&B e hip hop gospel
-3️⃣ Sem álcool, sem cigarro. Só vibe.
-4️⃣ Fé no meio da pista
-5️⃣ De volta pra casa: Bangu Atlético Clube
+1️⃣ 18 anos de história, desde 06/09/2008
+2️⃣ Música boa de verdade: charme, rap, soul, R&B e hip hop
+3️⃣ Sem álcool, sem cigarro. Com vibe.
+4️⃣ Não é apenas uma festa. É propósito.
+5️⃣ Fechar 2026 com o teu crew
 
 Qual motivo te pegou? Comenta o número 👇
 Salva e manda pro teu crew 📲
 
-📅 Sáb, 19/12 · 22h
+📅 Sábado, 19/12 · 22h
+📍 Bangu Atlético Clube
 🎟️ crewolada.com/prereveillon
 
 #Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu #BanguAtleticoClube #RioDeJaneiro
@@ -32,5 +33,7 @@ Salva e manda pro teu crew 📲
 ## Stories do dia
 - Compartilhar o carrossel nos stories com "qual motivo é o seu?" + enquete com 5 opções (sticker de quiz)
 
-## Atenção
-⚠️ Os slides 3 e 4 (sem álcool/cigarro, oração e palavra) seguem o formato histórico da festa. **Confirme que vale para o dia 19/12** antes de postar.
+## Versão 2 (atual)
+Artes refeitas no mesmo visual do reel final (preto, osso e mostarda, fotos reais em duotone). O "fé no meio da pista / oração" saiu e entrou "É propósito", igual ao reel.
+
+**Agendar:** no app do Instagram, depois da legenda, toque em "Configurações avançadas" > "Programar esta publicação" (ou use o Meta Business Suite) e marque 04/12 às 12h.
