@@ -1,5 +1,12 @@
 # 04/12: Reel nostálgico: melhores momentos de outras edições.
 
+## ✅ PRONTO PRA POSTAR: `reel_quem_viveu_sabe.mp4` (19s) + capa `capa_reel_v2.jpg`
+Feito com as fotos do arquivo, cortes a cada 0,5s (120 BPM). **Sai sem música:** no Instagram escolha um throwback de charme/black music em alta e ajuste o início para os cortes baterem na batida.
+Sequência: QUEM VIVEU, SABE. → 12 cortes rápidos de fotos (a pista, os amigos, a resenha, o crew) → CADA FOTO, UMA HISTÓRIA. → foto de 2008 → 19.12 TEM CAPÍTULO NOVO. → flyer + VEM PRA CREW! + crewolada.com
+
+---
+*(roteiro original para quem quiser montar com vídeos antigos:)*
+
 **Formato:** Reel 9:16 (15–20s)
 **Horário sugerido:** 19h
 **Objetivo:** Prova social e saudade: quem foi relembra, quem não foi sente FOMO.
@@ -31,7 +38,7 @@ Dia 19/12 tem capítulo novo. Pré-Réveillon da Crewolada no Bangu Atlético Cl
 
 Se você aparece em algum desses vídeos, se marca aí 👇
 
-🎟️ crewolada.com/prereveillon
+🎟️ crewolada.com
 
 #Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu #BanguAtleticoClube #RioDeJaneiro
 ```
