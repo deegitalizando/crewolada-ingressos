@@ -90,3 +90,45 @@ Capa: `capa_reel_v3.jpg` · Texto da narração: `narracao_texto.txt`
 
 **Legenda para esta versão:** troque o CTA final por: `Comenta "INGRESSO" que eu te envio o link 🎟️ Te vejo lá!`
 **Música:** no Instagram, adicione um beat de charme/black music e deixe o volume da música em ~15–20% para a narração ficar por cima.
+
+---
+
+## ✅ VERSÃO FINAL — voz do DJ Dee (`reel_18_anos_FINAL_voz_DJ_Dee.mp4`, 51s) — USAR ESTA
+Capa: `capa_reel_FINAL.jpg` · Áudio editado separado: `audio_editado_voz_DJ_Dee.wav`
+
+Edição do áudio: redução de ruído, equalização (menos "embolado", mais presença), compressão, volume no padrão do Instagram, corte do começo em falso ("A Crewolada…" repetido), corte de ruídos soltos, pausas encurtadas (gancho bem mais rápido) e efeitos de impacto/whoosh nos cortes.
+
+| Fala | Tela |
+|---|---|
+| "2300 pessoas numa noite só." | Foto da pista lotada em tela cheia (preto + mostarda), logo, contador 2.300 PESSOAS |
+| "Esse foi nosso recorde de público." | Fotos piscando no fundo · RECORDE DE PÚBLICO |
+| "Sem álcool, sem cigarro, com propósito." | Cortes secos com impacto: SEM ÁLCOOL · SEM CIGARRO · COM PROPÓSITO |
+| "Mas nem sempre foi assim." | Mas nem sempre foi assim. |
+| "Volta comigo lá pra 2008." | 2008 |
+| "6 de setembro de 2008." | Foto do DJ na primeira Crewolada · 06.09.2008 |
+| "Um DJ cristão e uma pergunta simples." | UM DJ CRISTÃO |
+| "Por que o jovem cristão não pode ter um evento pra se divertir com música boa?" | A pergunta, linha a linha |
+| "Na primeira noite, cerca de 100 pessoas." | ~100 pessoas |
+| "18 anos depois…" | Linha do tempo · 18 ANOS DEPOIS |
+| "Somos mais de 20 mil pessoas nas nossas redes sociais." | +20 MIL · @festacrewolada |
+| "A Crewolada não é apenas uma festa. É propósito." | A CREWOLADA NÃO É APENAS UMA FESTA. É PROPÓSITO! |
+| "E você faz parte disso." | Colagem das fotos da galera |
+| "Pré-Réveillon Crewolada, sábado, 19 de dezembro, no Bangu Atlético Clube." | Flyer oficial |
+| "Comenta ingresso que eu te envio o link no direct. A gente se vê por lá." | COMENTA “INGRESSO” · A GENTE SE VÊ POR LÁ! · logo |
+
+**Legenda:**
+```
+2.300 pessoas numa noite só. Sem álcool, sem cigarro, com propósito. 🖤
+
+Mas nem sempre foi assim… essa é a nossa história, desde 06/09/2008.
+
+Pré-Réveillon Crewolada
+📅 Sábado, 19/12 · 22h
+📍 Bangu Atlético Clube
+
+Comenta "INGRESSO" que eu te envio o link no direct 🎟️
+A gente se vê por lá!
+
+#Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu
+```
+**Música:** adicione um beat de charme/black music no Instagram com volume em 10–15% (a voz já está masterizada).
