@@ -2,6 +2,7 @@
 """Publica um post ou carrossel no Instagram @festacrewolada pela Graph API.
 
 Uso: python3 publicar.py legenda.txt URL1 [URL2 ...]
+     python3 publicar.py --reel legenda.txt URL_DO_MP4 [URL_DA_CAPA]
 As imagens precisam estar num link público em JPEG (ex.: https://crewolada.com/midia/campanha/...).
 O token da página vai no cabeçalho Authorization (injetado pelo ambiente); não fica no código.
 """
@@ -25,7 +26,7 @@ def call(method, path, **params):
 
 
 def wait_ready(cid):
-    for _ in range(30):
+    for _ in range(90):
         st = call('GET', cid, fields='status_code,status').get('status_code')
         if st == 'FINISHED':
             return
@@ -36,9 +37,16 @@ def wait_ready(cid):
 
 
 def main():
-    caption = open(sys.argv[1], encoding='utf-8').read().strip()
-    urls = sys.argv[2:]
-    if len(urls) == 1:
+    args = sys.argv[1:]
+    reel = args[0] == '--reel'
+    if reel:
+        args = args[1:]
+    caption = open(args[0], encoding='utf-8').read().strip()
+    urls = args[1:]
+    if reel:
+        extra = {'cover_url': urls[1]} if len(urls) > 1 else {}
+        cid = call('POST', f'{IG}/media', media_type='REELS', video_url=urls[0], caption=caption, share_to_feed='true', **extra)['id']
+    elif len(urls) == 1:
         cid = call('POST', f'{IG}/media', image_url=urls[0], caption=caption)['id']
     else:
         kids = []
