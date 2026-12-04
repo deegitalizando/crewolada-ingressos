@@ -11,13 +11,13 @@ const FPS = 30, W = 1080, H = 1920, B = 0.5; // 1 batida = 0,5s
 
 const L = (txt, cls = '', d = 0, style = '') => `<div class="ln" style="${style}"><span class="in ${cls}" data-d="${d}">${txt}</span></div>`;
 const lab = (txt, d = 0, style = '') => `<div class="lab fade" data-d="${d}" style="${style}">${txt}</div>`;
-const bgph = (n, pos = 'center', color = false) => `<div class="bgph${color ? ' col' : ''}" style="background-image:url(foto${n}.jpg);background-position:${pos}"></div>${color ? '<div class="shade lite"></div>' : '<div class="duo"></div><div class="shade"></div>'}`;
+const bgph = (n, pos = 'center', color = false) => `<div class="bgph${color ? ' col' : ''}" style="background-image:url(${typeof n === 'number' ? 'foto' + n : 'banco/' + n}.jpg);background-position:${pos}"></div>${color ? '<div class="shade lite"></div>' : '<div class="duo"></div><div class="shade"></div>'}`;
 
 // rapid cuts: [foto, pos, color?, stamp]
 const CUTS = [
-  [2, '50% 40%', 1, 'ARQUIVO 01'], [3, '50% 30%', 0, ''], [4, '50% 35%', 1, 'ARQUIVO 02'], [5, '60% 40%', 0, ''],
-  [1, '50% 50%', 1, 'ARQUIVO 03'], [3, '30% 30%', 1, ''], [4, '70% 35%', 0, 'ARQUIVO 04'], [2, '30% 40%', 0, ''],
-  [5, '40% 40%', 1, 'ARQUIVO 05'], [3, '70% 30%', 0, ''], [4, '30% 35%', 1, ''], [5, '50% 40%', 0, 'ARQUIVO 06'],
+  ['prereveillon2016_039', '50% 50%', 1, 'PRÉ-RÉVEILLON · 2016'], ['10anos2018_043', '50% 50%', 1, '10 ANOS · 2018'], ['ig_016', '50% 50%', 1, 'CREWOLADA · 2018'], ['prereveillon2015_004', '50% 50%', 1, 'PRÉ-RÉVEILLON · 2015'],
+  ['viaduto2019_023', '50% 50%', 1, 'CAMPO GRANDE · 2019'], ['ig_013', '50% 40%', 1, 'BANGU A.C.'], ['10anos2018_039', '50% 50%', 1, '10 ANOS · 2018'], ['prereveillon2016_031', '50% 50%', 1, 'PRÉ-RÉVEILLON · 2016'],
+  ['ig_027', '50% 50%', 1, 'CREWOLADA · 2016'], ['prereveillon2015_001', '50% 50%', 1, 'PRÉ-RÉVEILLON · 2015'], ['viaduto2019_041', '50% 50%', 1, 'CAMPO GRANDE · 2019'], ['10anos2018_041', '50% 50%', 1, '10 ANOS · 2018'],
 ];
 
 let t = 0;
@@ -25,7 +25,7 @@ const S = [];
 const scene = (dur, cls, html, o = {}) => { S.push({ s: t, e: t + dur, cls, html, o }); t += dur; };
 
 scene(4 * B, 'ink', `
-  ${bgph(5, '50% 40%')}
+  ${bgph('ig_015', '50% 50%')}
   <div class="logo fade" data-d="0" style="left:50%;top:230px;width:260px;height:214px;transform:translateX(-50%)"></div>
   <div class="blk" style="top:640px">${L('QUEM', 'a', .05, 'font-size:330px')}${L('VIVEU,', 'a', .3, 'font-size:330px')}${L('SABE.', 'a mus', .6, 'font-size:330px')}</div>`, { cut: 1 });
 
@@ -110,6 +110,8 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}
   const sc=[...document.querySelectorAll('.sc')];
   const CUTS=sc.map(s=>+s.dataset.s).slice(1);
   window.prep=async()=>{await document.fonts.ready;
+    const urls=[...new Set([...document.querySelectorAll('.bgph')].map(e=>e.style.backgroundImage.slice(5,-2)).concat([...document.querySelectorAll('img')].map(i=>i.src)))];
+    await Promise.all(urls.map(u=>new Promise(r=>{const im=new Image();im.onload=im.onerror=()=>r();im.src=u;}).then(()=>{})));
     for(const s of sc){s.style.display='block';
       s.querySelectorAll('.blk .ln').forEach(ln=>{let fs=parseFloat(getComputedStyle(ln).fontSize);let g=0;
         while(ln.scrollWidth>ln.clientWidth+1&&fs>20&&g++<200){fs*=.98;ln.style.fontSize=fs+'px';}});
