@@ -13,13 +13,14 @@ const hud = (tl, tr, bl = 'SÁB 19.12 · 22H', br = 'BANGU A.C.') => `
   <div class="hud"><div class="c tlc">${tl}</div><div class="c trc">${tr}</div><div class="c blc">${bl}</div><div class="c brc">${br}</div>
   <div class="mark" style="left:50px;top:200px;border-width:2px 0 0 2px"></div><div class="mark" style="right:50px;top:200px;border-width:2px 2px 0 0"></div>
   <div class="mark" style="left:50px;bottom:300px;border-width:0 0 2px 2px"></div><div class="mark" style="right:50px;bottom:300px;border-width:0 2px 2px 0"></div></div>`;
-const slot = (top, h, txt) => `<div class="slot" style="top:${top}px;height:${h}px"><span>${txt}</span></div>`;
+const slot = (top, h, txt) => process.env.API ? (txt.includes('link') ? `<div class="t lab" style="left:90px;right:90px;top:${top + 34}px;text-align:center;font-size:40px;letter-spacing:.18em">INGRESSOS · CREWOLADA.COM</div>` : '') : slotBox(top, h, txt);
+const slotBox = (top, h, txt) => `<div class="slot" style="top:${top}px;height:${h}px"><span>${txt}</span></div>`;
 
 const items = [];
 const add = (dir, file, cls, html) => items.push({ dir, file, cls, html });
 
 // ---------- contagem regressiva ----------
-const CD = 'Stories extras - usar durante a campanha/Contagem regressiva - 1 por dia';
+const CD = 'Stories extras - usar durante a campanha/Contagem regressiva - 1 por dia' + (process.env.API ? ' (versao API, sem sticker)' : '');
 const frases = {
   14: ['AVISA', 'A GALERA.', 'Duas semanas pra pista.'],
   13: ['SEPARA', 'O LOOK.', 'Streetwear, conforto e tênis pra pista.'],

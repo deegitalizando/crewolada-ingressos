@@ -3,6 +3,7 @@
 
 Uso: python3 publicar.py legenda.txt URL1 [URL2 ...]
      python3 publicar.py --reel legenda.txt URL_DO_MP4 [URL_DA_CAPA]
+     python3 publicar.py --story URL_DA_IMAGEM_9x16   (story sem legenda; stickers não são suportados pela API)
 As imagens precisam estar num link público em JPEG (ex.: https://crewolada.com/midia/campanha/...).
 O token da página vai no cabeçalho Authorization (injetado pelo ambiente); não fica no código.
 """
@@ -38,6 +39,9 @@ def wait_ready(cid):
 
 def main():
     args = sys.argv[1:]
+    if args[0] == '--story':
+        cid = call('POST', f'{IG}/media', media_type='STORIES', image_url=args[1])['id']
+        return finish(cid)
     reel = args[0] == '--reel'
     if reel:
         args = args[1:]
@@ -56,6 +60,10 @@ def main():
         for k in kids:
             wait_ready(k)
         cid = call('POST', f'{IG}/media', media_type='CAROUSEL', children=','.join(kids), caption=caption)['id']
+    finish(cid)
+
+
+def finish(cid):
     wait_ready(cid)
     for tent in range(12):
         try:
