@@ -9,7 +9,7 @@ Pasta `Contagem regressiva - 1 por dia`. O nome do arquivo já tem a data (`05-1
 
 ## Interativos: use nos dias de menos movimento
 Pasta `Interativos - enquete, caixinha, marcar`. Coloque o sticker indicado em cima da moldura tracejada.
-1. Enquete "Dia 19 você vai com quem?": opções O CREW TODO / VOU CONHECER A GALERA LÁ
+1. Enquete "Dia 19 você vai com quem?": opções COM A GALERA TODA / VOU CONHECER A GALERA LÁ
 2. Caixinha "Qual música não pode faltar?": reposte as respostas (o DJ pode responder)
 3. "Marca quem vai entrar contigo": marcações = alcance
 4. Caixinha "Tem foto de uma Crewolada antiga?": combina com o reel do 04/12; reposte as fotos

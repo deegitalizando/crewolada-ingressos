@@ -125,7 +125,7 @@ const countdownReel = (dir, file, big, sub, line, light) => R(dir, file, [
   cta(light),
 ]);
 countdownReel('16-12 Contagem - Faltam 3 dias', 'reel_faltam_3_dias.mp4', '3', ['FALTAM', 'DIAS'], ['AINDA', 'DÁ TEMPO', 'MAS O LOTE TÁ ACABANDO'], false);
-countdownReel('17-12 Reel - Faltam 2 dias', 'reel_faltam_2_dias.mp4', '2', ['FALTAM', 'DIAS'], ['CONVOCAÇÃO', 'GERAL', 'CHAMA O CREW TODO'], false);
+countdownReel('17-12 Reel - Faltam 2 dias', 'reel_faltam_2_dias.mp4', '2', ['FALTAM', 'DIAS'], ['CONVOCAÇÃO', 'GERAL', 'CHAMA A GALERA TODA'], false);
 countdownReel('18-12 Reel - E amanha', 'reel_e_amanha.mp4', 'AMANHÃ', ['É...', ''], ['ÚLTIMA', 'CHAMADA', 'GARANTE HOJE NO SITE'], false);
 countdownReel('19-12 Reel - E HOJE + Stories ao vivo', 'reel_e_hoje.mp4', 'HOJE', ['É...', ''], ['PORTÕES', 'ÀS 22H', 'NOS VEMOS NA PISTA'], true);
 

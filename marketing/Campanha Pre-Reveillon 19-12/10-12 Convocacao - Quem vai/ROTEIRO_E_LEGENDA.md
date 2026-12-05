@@ -17,7 +17,7 @@ Poste o post ao meio-dia e o reel à noite (ou só um dos dois). Responda TODOS 
 CONVOCAÇÃO GERAL 📣
 
 Quem vai passar o Pré-Réveillon com a Crewolada?
-Comenta "EU VOU" e marca teu crew 👇
+Comenta "EU VOU" e marca quem vai contigo 👇
 
 📅 Sábado, 19/12 · 22h
 📍 Bangu Atlético Clube

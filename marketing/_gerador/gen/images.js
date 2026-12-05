@@ -77,7 +77,7 @@ add(D.d03, '07_cta.png', FW, FH, 'grain grid', `
   <div class="abs st" style="left:60px;top:700px;font-size:38px;line-height:1.4;color:#e9e6dd">Sábado, <b>19 de dezembro</b>, às <b>22h</b><br>Bangu Atlético Clube — Rio de Janeiro</div>
   <div class="abs st" style="left:60px;top:860px"><span class="btn">INGRESSOS ➜ crewolada.com/prereveillon</span></div>
   <div class="abs st" style="left:70px;top:1000px;transform:rotate(-3deg)"><span class="tape m" style="font-size:30px">LOTES LIMITADOS — QUANDO VIRA, VIRA</span></div>
-  <div class="abs st marker gold" style="right:60px;top:1110px;font-size:44px;transform:rotate(-4deg)">salva e manda pro teu crew</div>
+  <div class="abs st marker gold" style="right:60px;top:1110px;font-size:44px;transform:rotate(-4deg)">salva e manda pra galera</div>
   <div class="logo" style="left:60px;top:1100px;width:200px;height:160px"></div>
   ${ticker(1286)}
 `);
@@ -89,7 +89,7 @@ add(D.d14, '01_capa.png', FW, FH, 'grain grid', `
   <div class="abs st" style="left:640px;top:120px;transform:rotate(-8deg)"><span class="tape w" style="font-size:22px;padding:8px 40px">&nbsp;</span></div>
   <div class="abs st anton" style="left:60px;top:170px;font-size:150px;line-height:.98">TUDO<br>QUE VOCÊ<br><span class="goldt">PRECISA</span><br>SABER</div>
   <div class="abs st" style="left:60px;top:860px;transform:rotate(-3deg)"><span class="tape" style="font-size:40px">PRÉ-RÉVEILLON · 19.12</span></div>
-  <div class="abs st" style="left:64px;top:980px;font-size:36px;color:#e9e6dd;line-height:1.4">Data, local, ingressos e como funciona a noite.<br><b>Salva esse post</b> e manda no grupo do teu crew.</div>
+  <div class="abs st" style="left:64px;top:980px;font-size:36px;color:#e9e6dd;line-height:1.4">Data, local, ingressos e como funciona a noite.<br><b>Salva esse post</b> e manda no grupo da galera.</div>
   <div class="abs st marker gold" style="right:60px;top:1150px;font-size:46px;transform:rotate(-5deg)">arrasta →</div>
   ${ticker(1286)}
 `);
@@ -139,7 +139,7 @@ add(D.d10, 'post_convocacao.png', FW, FH, 'grain grid', `
   <div class="abs st anton goldt" style="left:52px;top:370px;font-size:215px;line-height:.98">PRÉ-<br>RÉVEILLON</div>
   <div class="abs st anton" style="left:60px;top:740px;font-size:118px;line-height:.98">COM A<br><span class="out">CREWOLADA?</span></div>
   <div class="abs st" style="left:60px;top:1010px;transform:rotate(-4deg)"><span class="tape" style="font-size:46px">COMENTA “EU VOU”</span></div>
-  <div class="abs st marker gold" style="left:520px;top:1110px;font-size:46px;transform:rotate(-5deg)">e marca teu crew</div>
+  <div class="abs st marker gold" style="left:520px;top:1110px;font-size:46px;transform:rotate(-5deg)">e marca quem vai contigo</div>
   <div class="logo" style="right:50px;top:110px;width:180px;height:150px"></div>
   ${ticker(1286)}
 `);
@@ -168,7 +168,7 @@ add(D.d11, 'post_marque_quem_vai.png', FW, FH, 'paper grain grid', `
 // Countdown feed + stories
 const countdown = [
   [D.d16, '3', 'FALTAM', 'DIAS', 'Ainda dá tempo de garantir o seu.'],
-  [D.d17, '2', 'FALTAM', 'DIAS', 'Convocação geral: chama o crew todo.'],
+  [D.d17, '2', 'FALTAM', 'DIAS', 'Convocação geral: chama a galera toda.'],
   [D.d18, '1', 'É', 'AMANHÃ', 'Última chamada pra garantir no site.'],
   [D.d19, '0', 'É', 'HOJE', 'Portões às 22h. Nos vemos na pista.'],
 ];
@@ -303,7 +303,7 @@ OV(D.d02, 'overlay_04_pista.png', `<div class="abs st anton goldt" style="left:6
 OV(D.d04, 'overlay_quem_viveu_sabe.png', `<div class="abs st anton" style="left:60px;right:60px;top:300px;font-size:130px;${shadow}">QUEM VIVEU,<br><span class="goldt">SABE.</span></div>`);
 OV(D.d04, 'overlay_selo_ano_EDITAR.png', `<div class="abs st" style="left:60px;top:1300px"><span class="stamp" style="font-size:40px;background:rgba(0,0,0,.55)">EDIÇÃO<br><span style="font-size:80px">20__</span></span></div>`);
 OV(D.d08, 'overlay_quando_toca.png', `<div class="abs st anton" style="left:60px;right:60px;top:290px;font-size:112px;line-height:.98;${shadow}">QUANDO TOCA AQUELA<br><span class="goldt">BLACK MUSIC</span><br>QUE MARCOU SUA VIDA</div>`);
-OV(D.d08, 'overlay_reacao.png', `<div class="abs st marker" style="left:70px;top:1220px;font-size:76px;color:#fff;transform:rotate(-4deg);${shadow}">e o crew inteiro canta junto</div>`);
+OV(D.d08, 'overlay_reacao.png', `<div class="abs st marker" style="left:70px;top:1220px;font-size:76px;color:#fff;transform:rotate(-4deg);${shadow}">e a pista inteira canta junto</div>`);
 OV(D.d13, 'overlay_pista_chamando.png', `<div class="abs st anton" style="left:60px;right:60px;top:300px;font-size:150px;${shadow}">A PISTA<br><span class="goldt">TÁ TE CHAMANDO</span></div>`);
 OV(D.d13, 'overlay_cta_final.png', `<div class="abs st" style="left:60px;right:60px;top:1150px;background:rgba(10,10,10,.82);border:3px solid var(--gold);border-radius:26px;padding:36px 40px">
   <div class="anton" style="font-size:90px">PRÉ-RÉVEILLON</div><div class="arch gold" style="font-size:32px;margin-top:8px;letter-spacing:.06em">SÁB 19.12 · 22H · BANGU A.C.</div>

@@ -22,7 +22,7 @@ Pré-Réveillon da Crewolada
 📍 Bangu Atlético Clube
 🎟️ crewolada.com/prereveillon
 
-Chama o crew todo e marca aqui 👇
+Chama a galera toda e marca aqui 👇
 
 #Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu #BanguAtleticoClube #RioDeJaneiro
 ```

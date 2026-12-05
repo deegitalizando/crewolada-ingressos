@@ -21,7 +21,7 @@ const add = (dir, file, cls, html) => items.push({ dir, file, cls, html });
 // ---------- contagem regressiva ----------
 const CD = 'Stories extras - usar durante a campanha/Contagem regressiva - 1 por dia';
 const frases = {
-  14: ['AVISA', 'O CREW.', 'Duas semanas pra pista.'],
+  14: ['AVISA', 'A GALERA.', 'Duas semanas pra pista.'],
   13: ['SEPARA', 'O LOOK.', 'Streetwear, conforto e tênis pra pista.'],
   12: ['QUAL MÚSICA', 'NÃO PODE FALTAR?', 'Responde aqui embaixo.'],
   11: ['QUEM VAI', 'CONTIGO?', 'Marca aqui embaixo.'],
@@ -79,7 +79,7 @@ add(IN, '01_enquete_vai_com_quem.png', 'ink', `
   <div class="t a" style="left:90px;top:420px;font-size:200px">DIA 19 VOCÊ</div>
   <div class="t a mus" style="left:90px;top:610px;font-size:200px">VAI COM</div>
   <div class="t a mus" style="left:90px;top:800px;font-size:200px">QUEM?</div>
-  ${slot(1080, 330, 'sticker de enquete<br>“O CREW TODO” / “VOU CONHECER A GALERA LÁ”')}
+  ${slot(1080, 330, 'sticker de enquete<br>“COM A GALERA TODA” / “VOU CONHECER A GALERA LÁ”')}
   ${hud('CREWOLADA — PRÉ-RÉVEILLON', 'ENQUETE')}`);
 add(IN, '02_caixinha_qual_musica.png', 'bone', `
   <div class="t lab" style="left:90px;top:300px">CAIXINHA</div><div class="rule" style="top:350px"></div>

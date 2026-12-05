@@ -27,7 +27,7 @@ const slides = [
     <div class="t lab" style="left:90px;top:150px">CONTAGEM REGRESSIVA</div>
     <div class="t a mus" style="left:70px;top:560px;font-size:520px;line-height:.86">14</div>
     <div class="t a" style="left:600px;top:850px;font-size:150px">DIAS</div>
-    <div class="t a" style="left:90px;top:1040px;font-size:96px">AVISA O TEU CREW.</div>
+    <div class="t a" style="left:90px;top:1040px;font-size:96px">AVISA A GALERA.</div>
     <div class="t serif" style="left:90px;right:90px;top:1150px;font-size:44px">Pré-Réveillon Crewolada · Sáb 19.12 · 22h · crewolada.com</div>
     ${hud(1, 'CREWOLADA — PRÉ-RÉVEILLON', 'SÁB 19.12 · 22H', 'BANGU A.C.')}`],
 ];

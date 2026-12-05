@@ -26,7 +26,7 @@
 
 🙏 A noite: oração, black music (charme, rap, soul, R&B e hip hop gospel), palavra na pista e vibe limpa, sem álcool e sem cigarro.
 
-Salva esse post e manda no grupo do teu crew! 📲
+Salva esse post e manda no grupo da galera! 📲
 
 #Crewolada #CrewLovers #PreReveillon #BlackMusicCrista #BlackGospel #HipHopGospel #CharmeGospel #FestaGospel #GospelRJ #ZonaOeste #Bangu #BanguAtleticoClube #RioDeJaneiro
 ```
