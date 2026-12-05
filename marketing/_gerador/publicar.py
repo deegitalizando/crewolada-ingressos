@@ -57,7 +57,14 @@ def main():
             wait_ready(k)
         cid = call('POST', f'{IG}/media', media_type='CAROUSEL', children=','.join(kids), caption=caption)['id']
     wait_ready(cid)
-    mid = call('POST', f'{IG}/media_publish', creation_id=cid)['id']
+    for tent in range(12):
+        try:
+            mid = call('POST', f'{IG}/media_publish', creation_id=cid)['id']
+            break
+        except SystemExit as e:
+            if '2207027' not in str(e) or tent == 11:
+                raise
+            time.sleep(10)
     info = call('GET', mid, fields='permalink,timestamp')
     print('PUBLICADO', mid, info.get('permalink'), info.get('timestamp'))
 
