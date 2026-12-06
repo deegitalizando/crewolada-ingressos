@@ -1232,28 +1232,28 @@ app.post('/api/admin/pedidos/:id/reenviar', requireAdminAuth, async (req, res) =
 // Cancels a paid order: invalidates its tickets (the QR stops validating) and,
 // when asked, refunds the full payment through Mercado Pago first. Nothing is
 // deleted — the order and tickets stay on record with status 'cancelled'.
-app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) => {
-  const reembolsar = req.body.reembolsar === true || req.body.reembolsar === 'true';
-  const jaReembolsado = req.body.jaReembolsado === true || req.body.jaReembolsado === 'true';
-  const motivo = String(req.body.motivo || '').trim().slice(0, 200);
-  // Customer is told about the cancellation (e-mail + WhatsApp) unless the admin opts out.
-  const notificar = req.body.notificar !== false && req.body.notificar !== 'false';
-
+// Cancels a paid order: invalidates its tickets (the QR stops validating) and,
+// when asked, refunds the full payment through Mercado Pago first. Shared by the
+// admin button and the WhatsApp bot (refund within the 7-day withdrawal right).
+// Returns { status, body } (HTTP-like) and never throws for business errors.
+async function cancelarPedido(orderId, { reembolsar = false, jaReembolsado = false, motivo = '', notificar = true } = {}) {
+  const resp = (status, body) => ({ status, body });
+  motivo = String(motivo || '').trim().slice(0, 200);
   const db = store.load();
-  const order = db.orders[req.params.id];
-  if (!order) return res.status(404).json({ error: 'Pedido nao encontrado.' });
-  if (order.status === 'cancelled') return res.status(400).json({ error: 'Este pedido ja foi cancelado.' });
-  if (order.status !== 'paid') return res.status(400).json({ error: 'So e possivel cancelar pedidos pagos.' });
+  const order = db.orders[orderId];
+  if (!order) return resp(404, { error: 'Pedido nao encontrado.' });
+  if (order.status === 'cancelled') return resp(400, { error: 'Este pedido ja foi cancelado.' });
+  if (order.status !== 'paid') return resp(400, { error: 'So e possivel cancelar pedidos pagos.' });
 
   const tickets = Object.values(db.tickets).filter((t) => t.orderId === order.id);
   if (tickets.some((t) => t.status === 'used')) {
-    return res.status(400).json({ error: 'Este pedido ja tem ingresso utilizado na entrada. Nao e possivel cancelar.' });
+    return resp(400, { error: 'Este pedido ja tem ingresso utilizado na entrada. Nao e possivel cancelar.' });
   }
 
   let refund = null;
   if (reembolsar && !order.isCourtesy) {
     if (!/^\d+$/.test(String(order.mpPaymentId || ''))) {
-      return res.status(400).json({ error: 'Pedido sem pagamento do Mercado Pago para reembolsar.' });
+      return resp(400, { error: 'Pedido sem pagamento do Mercado Pago para reembolsar.' });
     }
     // The refund must always be the FULL amount the customer paid, so look
     // at the real payment first: never refund twice, and never start from a
@@ -1263,7 +1263,7 @@ app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) =
       payment = await mp.getPayment(order.mpPaymentId);
     } catch (err) {
       console.error(`Erro ao consultar pagamento do pedido ${order.id}:`, err.message);
-      return res.status(502).json({ error: 'Nao foi possivel consultar o pagamento no Mercado Pago agora. O pedido NAO foi cancelado. Tente novamente.' });
+      return resp(502, { error: 'Nao foi possivel consultar o pagamento no Mercado Pago agora. O pedido NAO foi cancelado. Tente novamente.' });
     }
 
     const paidAmount = Number(
@@ -1282,9 +1282,9 @@ app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) =
         at: new Date().toISOString(),
       };
     } else if (payment.status !== 'approved') {
-      return res.status(400).json({ error: `O pagamento esta com status "${payment.status}" no Mercado Pago e nao pode ser reembolsado.` });
+      return resp(400, { error: `O pagamento esta com status "${payment.status}" no Mercado Pago e nao pode ser reembolsado.` });
     } else if (alreadyRefunded > 0) {
-      return res.status(400).json({
+      return resp(400, {
         error: `Este pagamento ja teve reembolso parcial de R$ ${alreadyRefunded.toFixed(2).replace('.', ',')}. Complete o reembolso pelo app do Mercado Pago e use "ja reembolsei manualmente".`,
       });
     } else {
@@ -1302,7 +1302,7 @@ app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) =
       } catch (err) {
         const detail = err && (err.message || (err.cause && err.cause[0] && err.cause[0].description)) || 'erro desconhecido';
         console.error(`Erro ao reembolsar pedido ${order.id}:`, detail);
-        return res.status(502).json({
+        return resp(502, {
           error: `O Mercado Pago recusou o reembolso (${detail}). O pedido NAO foi cancelado. Se faltar saldo na conta, adicione saldo e tente de novo, ou reembolse pelo app e use "ja reembolsei manualmente".`,
         });
       }
@@ -1345,7 +1345,18 @@ app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) =
     }
   }
 
-  return res.json({ ok: true, refunded: Boolean(refund), refund, notified, notifyError });
+  return resp(200, { ok: true, refunded: Boolean(refund), refund, notified, notifyError });
+}
+
+app.post('/api/admin/pedidos/:id/cancelar', requireAdminAuth, async (req, res) => {
+  const r = await cancelarPedido(req.params.id, {
+    reembolsar: req.body.reembolsar === true || req.body.reembolsar === 'true',
+    jaReembolsado: req.body.jaReembolsado === true || req.body.jaReembolsado === 'true',
+    motivo: req.body.motivo,
+    // Customer is told about the cancellation (e-mail + WhatsApp) unless the admin opts out.
+    notificar: req.body.notificar !== false && req.body.notificar !== 'false',
+  });
+  return res.status(r.status).json(r.body);
 });
 
 // Called by n8n when a customer messages the WhatsApp number asking for their
@@ -1742,7 +1753,7 @@ registerManychatRoutes(app, {
 });
 // Crewolada bot on the WhatsApp attendance central (official Meta API): tickets + party info.
 require('./davi').configurar({ deps: botDeps });
-require('./centralBot').registerCentralRoutes(app, { requireAdminAuth, deps: manychatDeps });
+require('./centralBot').registerCentralRoutes(app, { requireAdminAuth, deps: { ...manychatDeps, cancelarPedido, refundDays: REFUND_DAYS } });
 registerPaginaInicialRoutes(app, { requireAdminAuth, onChange: refreshEvents });
 registerTrocarParticipanteRoutes(app, { requireAdminAuth, eventInfo, eventInfoFor, notifyOrderApproved, buildTicketPdf });
 registerCancelamentoRoutes(app, { requireAdminAuth, eventInfo, onChange: refreshEvents, formatDatetimeBrasiliaDisplay });

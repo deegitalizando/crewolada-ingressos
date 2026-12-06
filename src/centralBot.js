@@ -5,6 +5,7 @@ const { EVENTS, currentEvent, getEventById, orderEventId, eventForOrder } = requ
 const { notifyOrderApproved } = require('./n8n');
 const metaWa = require('./metaWa');
 const davi = require('./davi');
+const push = require('./push');
 
 // ---------------------------------------------------------------------------
 // Robô da Crewolada na central de atendimento (WhatsApp oficial da Meta).
@@ -20,12 +21,20 @@ const davi = require('./davi');
 //     (by WhatsApp number, CPF or e-mail) and sends the links;
 //   - anything else -> the party's key info (date, place, price, link), at most
 //     once every 12 h per person, so a human can take over the conversation.
+//   - refund / cancellation request -> checks the 7-day withdrawal right (art. 49
+//     CDC, counted from the payment and judged by the date the person ASKED),
+//     asks for a "SIM" and only then cancels + refunds in full via Mercado Pago.
+//     Only orders bought with this same WhatsApp number are refunded by the bot.
 // ---------------------------------------------------------------------------
 
 const PEDIU_INGRESSO = /(ingress|qr ?code|qrcode|bilhete|\bpdf\b|nao (recebi|chegou)|nao veio|comprei|minha entrada|meu convite|inscricao|inscrevi|cortesia|meus ingressos)/;
 const EMAIL_RE = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 const GENERICA_CADA_MS = 12 * 3600 * 1000;
 const MAX_LOG = 300;
+const PEDIU_REEMBOLSO = /(reembols|estorn|devolucao|devolve(r)? (o |meu |a )?(dinheiro|valor)|dinheiro de volta|meu dinheiro|desist|arrepend|cancel\w* (a |minha |meu |o |os |meus |esse |essa )?(compra|ingresso|pedido|inscricao)|quero cancelar|cancelamento)/;
+const SIM_RE = /^(sim|s|confirmo|confirmar|confirma|pode|pode sim|pode cancelar|isso|ok|quero|sim quero|sim confirmo)$/;
+const NAO_RE = /^(nao|n|nao quero|deixa|deixa pra la|mantem|manter|desisti do reembolso|cancela nao)$/;
+const REEMBOLSO_ESTADO_MS = 48 * 3600 * 1000; // an open refund conversation expires after 48 h
 const JANELA_MS = 23 * 3600 * 1000; // Meta: free text only up to 24 h after the customer's last message
 
 // Approved templates used outside the 24 h window. Parameters can't have line breaks.
@@ -125,6 +134,147 @@ function textoMusica(nome) {
   return `${primeiroNome(nome) ? primeiroNome(nome) + ', u' : 'U'}ma novidade pra deixar a festa ainda mais sua 🎶 Você pode criar uma *música personalizada com IA*, com o seu nome e a sua história, por ${brl(preco)}: ${baseUrl()}/criesuamusica\n\nQuer que eu te explique como funciona?`;
 }
 
+// ---------------------------------------------------------------- refunds
+
+const dataBR = (iso) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const prazoDias = () => Number(deps.refundDays || process.env.REFUND_DAYS || 7);
+const ehGratuito = (o) => o.isCourtesy || o.isFree || o.productId === 'gratuito' || !(Number(o.totalAmount) > 0);
+
+// When the payment was confirmed: paidAt (new orders), else when the tickets were issued.
+function pagoEm(db, o) {
+  if (o.paidAt) return o.paidAt;
+  const emitidos = Object.values(db.tickets || {}).filter((t) => t.orderId === o.id && t.createdAt).map((t) => t.createdAt).sort();
+  return emitidos[0] || o.createdAt;
+}
+
+// The buyer's orders (same WhatsApp number as the purchase) and, for each one, whether the bot may refund it.
+function avaliarReembolso(db, phone, pedidoEm) {
+  const ph = suffix(phone);
+  const pedidos = Object.values(db.orders || {})
+    .filter((o) => ph && suffix(o.buyerPhone) === ph && o.loteName !== 'Lote Teste' && ['paid', 'cancelled'].includes(o.status))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const itens = pedidos.map((o) => {
+    const ev = eventForOrder(o);
+    const tickets = Object.values(db.tickets || {}).filter((t) => t.orderId === o.id);
+    const pago = pagoEm(db, o);
+    const limite = new Date(Date.parse(pago) + prazoDias() * 86400000).toISOString();
+    let situacao = 'elegivel';
+    if (o.status === 'cancelled') situacao = 'ja_cancelado';
+    else if (ehGratuito(o)) situacao = 'gratuito';
+    else if (ev.cancelledAt) situacao = 'evento_cancelado';
+    else if (tickets.some((t) => t.status === 'used')) situacao = 'usado';
+    else if (Date.parse(pedidoEm) > Date.parse(limite)) situacao = 'fora_do_prazo';
+    return { order: o, ev, tickets: tickets.filter((t) => t.status !== 'cancelled'), pago, limite, situacao };
+  });
+  // A companion (named on someone else's ticket) can't cancel the buyer's order.
+  const acompanhante = !itens.length && Object.values(db.tickets || {}).some((t) => t.status !== 'cancelled' && t.participantPhone && suffix(t.participantPhone) === ph);
+  return { itens, acompanhante };
+}
+
+const resumoPedido = (i) => `*${i.ev.name}* · ${i.tickets.length || 1} ingresso${(i.tickets.length || 1) > 1 ? 's' : ''} · ${brl(i.order.totalAmount)}, pago em ${dataBR(i.pago)}`;
+
+async function salvarReembolso(from, estado) {
+  await mutate((x, raw) => {
+    raw.reembolsos = raw.reembolsos || {};
+    if (estado) raw.reembolsos[from] = { ...estado, atualizadoEm: new Date().toISOString() };
+    else delete raw.reembolsos[from];
+    // forget stale conversations
+    Object.keys(raw.reembolsos).forEach((k) => { if (Date.now() - Date.parse(raw.reembolsos[k].atualizadoEm) > 7 * 86400000) delete raw.reembolsos[k]; });
+  });
+}
+
+function estadoReembolso(db, from) {
+  const st = ((db.central || {}).reembolsos || {})[from];
+  if (!st) return null;
+  if (st.aguardandoRetorno) return Date.now() - Date.parse(st.atualizadoEm) < 7 * 86400000 ? st : null;
+  return Date.now() - Date.parse(st.atualizadoEm) < REEMBOLSO_ESTADO_MS ? st : null;
+}
+
+// First answer to a refund request: what can be done for each of the buyer's orders.
+async function iniciarReembolso(c, db, ev, to, texto, pedidoEm) {
+  const { itens, acompanhante } = avaliarReembolso(db, ev.from, pedidoEm);
+  const nome = primeiroNome((itens[0] && itens[0].order.buyerName) || ev.name);
+  const ola = `Oi${nome ? `, ${nome}` : ''}!`;
+  const politica = `${baseUrl()}/politica-de-cancelamento`;
+  if (!itens.length) {
+    await salvarReembolso(ev.from, null);
+    const msg = acompanhante
+      ? `${ola} Vi que o seu ingresso está no pedido de outra pessoa. O cancelamento e o reembolso precisam ser pedidos por quem fez a compra, pelo WhatsApp usado na compra (ou pelo e-mail contato@crewolada.com).`
+      : `${ola} Não encontrei compra paga feita com este número de WhatsApp. Por segurança, o cancelamento é feito pelo mesmo WhatsApp usado na compra. Se você comprou com outro número, mande a mensagem a partir dele, ou escreva para contato@crewolada.com com seu nome completo e CPF que a equipe te ajuda.`;
+    await enviar(c, to, msg);
+    davi.anotar(ev.from, texto, msg);
+    await registrar({ de: ev.from, nome: ev.name, texto, acao: acompanhante ? 'reembolso: pedido por acompanhante (equipe)' : 'reembolso: compra não encontrada neste número' });
+    return;
+  }
+  const elegiveis = itens.filter((i) => i.situacao === 'elegivel');
+  if (elegiveis.length === 1) {
+    const i = elegiveis[0];
+    await salvarReembolso(ev.from, { etapa: 'confirmar', pedidoEm, opcoes: [i.order.id] });
+    const msg = `${ola} Encontrei a sua compra:\n${resumoPedido(i)}\n\n${Date.parse(i.limite) < Date.now() ? `O seu pedido de cancelamento foi feito em ${dataBR(pedidoEm)}, dentro do prazo de ${prazoDias()} dias (que ia até ${dataBR(i.limite)}),` : `Você está dentro do prazo de ${prazoDias()} dias (vai até ${dataBR(i.limite)}),`} então dá para cancelar e receber o valor *integral* de volta, pelo mesmo meio de pagamento.\n\n⚠️ Ao cancelar, *todos os ingressos desse pedido* deixam de valer na entrada.\n\nConfirma o cancelamento e o reembolso? Responda *SIM* para confirmar ou *NÃO* para manter a compra.`;
+    await enviar(c, to, msg);
+    davi.anotar(ev.from, texto, msg);
+    await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso: aguardando confirmação', pedido: i.order.id });
+    return;
+  }
+  if (elegiveis.length > 1) {
+    await salvarReembolso(ev.from, { etapa: 'escolher', pedidoEm, opcoes: elegiveis.map((i) => i.order.id) });
+    const lista = elegiveis.map((i, n) => `${n + 1}. ${resumoPedido(i)}`).join('\n');
+    const msg = `${ola} Encontrei ${elegiveis.length} compras dentro do prazo de ${prazoDias()} dias:\n${lista}\n\nQual delas você quer cancelar? Responda com o *número* (ex.: 1).`;
+    await enviar(c, to, msg);
+    davi.anotar(ev.from, texto, msg);
+    await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso: escolhendo o pedido' });
+    return;
+  }
+  // Nothing the bot can refund: explain why, order by order.
+  await salvarReembolso(ev.from, null);
+  const porque = itens.map((i) => {
+    switch (i.situacao) {
+      case 'fora_do_prazo': return `• ${resumoPedido(i)}: o prazo de ${prazoDias()} dias para desistir terminou em ${dataBR(i.limite)}, então essa compra não é mais reembolsável, conforme a nossa política (${politica}).`;
+      case 'usado': return `• ${resumoPedido(i)}: o ingresso já foi usado na entrada, então não dá para cancelar.`;
+      case 'evento_cancelado': return `• *${i.ev.name}*: o evento foi cancelado pela organização e o reembolso integral é feito automaticamente, no mesmo meio de pagamento, em até 7 dias. Você não precisa fazer nada.`;
+      case 'gratuito': return `• *${i.ev.name}*: é uma inscrição gratuita/cortesia, então não há valor a devolver.`;
+      case 'ja_cancelado': return `• *${i.ev.name}*: esse pedido já foi cancelado${i.order.refund ? ` e reembolsado (${brl(i.order.refund.amount || i.order.totalAmount)})` : ''}${i.order.cancelledAt ? ` em ${dataBR(i.order.cancelledAt)}` : ''}. O comprovante está em ${baseUrl()}/meus-ingressos`;
+      default: return '';
+    }
+  }).filter(Boolean).join('\n');
+  const msg = `${ola} Sobre o reembolso:\n${porque}\n\nSe houve cobrança em duplicidade ou algum problema com o evento, escreva aqui ou para contato@crewolada.com que a equipe analisa.`;
+  await enviar(c, to, msg);
+  davi.anotar(ev.from, texto, msg);
+  await registrar({ de: ev.from, nome: ev.name, texto, acao: `reembolso negado: ${[...new Set(itens.map((i) => i.situacao))].join(', ')}` });
+}
+
+// The buyer confirmed: re-checks the order and cancels + refunds it through the same function as the admin button.
+async function executarReembolso(c, db, ev, to, texto, st, orderId) {
+  const { itens } = avaliarReembolso(db, ev.from, st.pedidoEm);
+  const i = itens.find((x) => x.order.id === orderId);
+  await salvarReembolso(ev.from, null);
+  if (!i || i.situacao !== 'elegivel') {
+    // Something changed since the question (already cancelled, ticket used...): explain instead.
+    return iniciarReembolso(c, store.load(), ev, to, texto, st.pedidoEm);
+  }
+  const nome = primeiroNome(i.order.buyerName || ev.name);
+  const r = deps.cancelarPedido
+    ? await deps.cancelarPedido(orderId, { reembolsar: true, notificar: true, motivo: `Direito de arrependimento (art. 49 do CDC) pedido pelo WhatsApp em ${dataBR(st.pedidoEm)}` })
+    : { status: 500, body: { error: 'cancelamento indisponível' } };
+  if (r.status === 200) {
+    const valor = brl((r.body.refund && r.body.refund.amount) || i.order.totalAmount);
+    const pix = String(i.order.paymentMethodId || '').toLowerCase() === 'pix';
+    const msg = `Pronto${nome ? `, ${nome}` : ''}! ✅ Seu pedido foi cancelado e o reembolso de *${valor}* já foi solicitado ao Mercado Pago.\n\n${pix ? 'Como foi no Pix, o valor costuma voltar para a sua conta em poucos minutos.' : 'No cartão, o estorno aparece na fatura e pode levar até 2 faturas, conforme o banco.'}\n\nO comprovante vai para o seu e-mail e fica em ${baseUrl()}/meus-ingressos. Se mudar de ideia, os ingressos continuam à venda no site. 🖤`;
+    await enviar(c, to, msg);
+    davi.anotar(ev.from, texto, msg);
+    await registrar({ de: ev.from, nome: ev.name, texto, acao: `reembolso feito (${valor})`, pedido: orderId });
+    push.notificar({ titulo: 'Reembolso pelo WhatsApp', corpo: `${i.order.buyerName}: ${valor} (${i.ev.name})`, tag: `reembolso-${orderId}`, url: '/admin' }).catch(() => {});
+    return;
+  }
+  // The right is guaranteed by the request date: the team finishes it by hand.
+  const erro = (r.body && r.body.error) || 'erro desconhecido';
+  const msg = `${nome ? `${nome}, r` : 'R'}ecebi o seu pedido de cancelamento dentro do prazo (registrado em ${dataBR(st.pedidoEm)}) ✅, mas não consegui concluir o reembolso automaticamente agora. A equipe já foi avisada e vai concluir e te confirmar por aqui e por e-mail. O seu direito está garantido pela data do pedido.`;
+  await enviar(c, to, msg);
+  davi.anotar(ev.from, texto, msg);
+  await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso PENDENTE para a equipe', erro: String(erro).slice(0, 300), pedido: orderId });
+  push.notificar({ titulo: 'Reembolso pendente (WhatsApp)', corpo: `${i.order.buyerName}: pediu em ${dataBR(st.pedidoEm)}, dentro do prazo. Erro: ${String(erro).slice(0, 120)}`, tag: `reembolso-${orderId}`, url: '/admin' }).catch(() => {});
+}
+
 // ---------------------------------------------------------------- party info
 
 function textoFesta(nome, deps) {
@@ -197,6 +347,44 @@ async function processar(ev) {
     // Someone from the team answered from the phone app a moment ago: the bot stays quiet in this chat.
     if (davi.pausado(db, ev.from)) {
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'equipe atendendo pelo celular (Davi pausado)' });
+      return;
+    }
+    // ---- refund / cancellation (before tickets: "cancelar meu ingresso" also says "ingresso")
+    const st = estadoReembolso(db, ev.from);
+    const curta = t.trim().replace(/[!.?,]+$/g, '').replace(/\s+/g, ' ');
+    if (PEDIU_REEMBOLSO.test(t) || (st && st.aguardandoRetorno)) {
+      const pedidoEm = st && st.pedidoEm && Date.parse(st.pedidoEm) < desde ? st.pedidoEm : new Date(desde).toISOString();
+      if (foraDaJanela) {
+        // Can only send an approved template now; keep the original request date for the 7-day check.
+        await salvarReembolso(ev.from, { aguardandoRetorno: true, pedidoEm });
+        await enviarModelo(c, to, MODELOS.retorno, [nomeParam]);
+        await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso: pedido registrado, modelo de retorno enviado' });
+        return;
+      }
+      await iniciarReembolso(c, db, ev, to, texto, pedidoEm);
+      return;
+    }
+    if (st && st.etapa === 'escolher' && /^\d{1,2}$/.test(curta)) {
+      const id = st.opcoes[Number(curta) - 1];
+      if (id) {
+        await salvarReembolso(ev.from, { etapa: 'confirmar', pedidoEm: st.pedidoEm, opcoes: [id] });
+        const i = avaliarReembolso(db, ev.from, st.pedidoEm).itens.find((x) => x.order.id === id);
+        const msg = `Certo! ${i ? resumoPedido(i) : ''}\n\n⚠️ Ao cancelar, todos os ingressos desse pedido deixam de valer. Confirma o cancelamento e o reembolso integral? Responda *SIM* ou *NÃO*.`;
+        await enviar(c, to, msg);
+        davi.anotar(ev.from, texto, msg);
+        return;
+      }
+    }
+    if (st && st.etapa === 'confirmar' && SIM_RE.test(curta)) {
+      await executarReembolso(c, db, ev, to, texto, st, st.opcoes[0]);
+      return;
+    }
+    if (st && (st.etapa === 'confirmar' || st.etapa === 'escolher') && NAO_RE.test(curta)) {
+      await salvarReembolso(ev.from, null);
+      const msg = 'Combinado, a sua compra continua valendo! 🎉 Se precisar de algo, é só chamar.';
+      await enviar(c, to, msg);
+      davi.anotar(ev.from, texto, msg);
+      await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso: cliente desistiu' });
       return;
     }
     if (pediu) {
@@ -462,4 +650,4 @@ function registerCentralRoutes(app, { requireAdminAuth, deps: d = {} }) {
   });
 }
 
-module.exports = { registerCentralRoutes, resumo, _internals: { acharIngressos, textoIngressos, textoFesta, processar, PEDIU_INGRESSO } };
+module.exports = { registerCentralRoutes, resumo, _internals: { avaliarReembolso, PEDIU_REEMBOLSO, acharIngressos, textoIngressos, textoFesta, processar, PEDIU_INGRESSO } };

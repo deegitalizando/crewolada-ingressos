@@ -19,7 +19,8 @@ async function approveOrder(orderId, paymentId, eventInfo) {
 
     order.status = 'paid';
     order.mpPaymentId = String(paymentId);
-    order.updatedAt = new Date().toISOString();
+    order.paidAt = new Date().toISOString(); // start of the 7-day withdrawal right (art. 49 CDC)
+    order.updatedAt = order.paidAt;
     approvedOrder = { ...order };
   });
 
