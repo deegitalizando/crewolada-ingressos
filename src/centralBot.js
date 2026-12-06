@@ -388,7 +388,13 @@ async function processar(ev) {
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'reembolso: cliente desistiu' });
       return;
     }
-    if (pediu) {
+    // With Davi on, anything beyond the plain "quero meu ingresso" (or a bare CPF/e-mail) goes to him:
+    // he looks the orders up and investigates ("comprei 6 e recebi 3"), instead of a fixed reply.
+    const usarDavi = !foraDaJanela && davi.disponivel(db);
+    const pedidoSimples = /^quero (receber )?(o |os |meu |meus )*ingressos?( da crewolada)?\W*$/.test(curta)
+      || (curta.replace(/[\d.\-\s]/g, '') === '' && cpf.length === 11)
+      || (email && curta.replace(EMAIL_RE, '').trim() === '');
+    if (pediu && (!usarDavi || pedidoSimples)) {
       pediuGenerica = true;
       const achados = acharIngressos(db, { phone: ev.from, cpf: cpf.length === 11 ? cpf : '', email });
       if (achados.length) {
@@ -426,7 +432,18 @@ async function processar(ev) {
     if (!foraDaJanela && davi.disponivel(db)) {
       let resposta = null;
       try {
-        resposta = await davi.responder({ contato: ev.from, nome: ev.name, texto });
+        resposta = await davi.responder({
+          contato: ev.from, nome: ev.name, texto,
+          acoes: {
+            enviarTexto: (txt) => enviar(c, to, txt),
+            reenviarEmail: (order, tickets) => notifyOrderApproved(order, tickets, { origin: 'reenvio', channel: 'email' })
+              .catch((err) => console.error('[davi] reenvio por e-mail falhou:', err.message)),
+            avisarEquipe: async (resumoCaso) => {
+              await registrar({ de: ev.from, nome: ev.name, texto, acao: 'Davi chamou a equipe', resposta: resumoCaso });
+              await push.notificar({ titulo: `Davi pede ajuda: ${ev.name || ev.from}`, corpo: resumoCaso.slice(0, 200), tag: `davi-${ev.from}`, url: '/admin/automacoes?aba=config#central' }).catch(() => {});
+            },
+          },
+        });
       } catch (err) {
         // Gemini unavailable: fall back to the fixed party info below.
         console.error('[davi] falhou:', err.response ? JSON.stringify(err.response.data).slice(0, 300) : err.message);
