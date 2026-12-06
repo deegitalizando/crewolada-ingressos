@@ -126,6 +126,7 @@ function textoIngressos(achados, nome) {
     });
   });
   linhas.push('\nAbra o link para ver o QR Code e baixar o PDF. Na entrada é só mostrar o QR Code 😉 Também reenviei para o seu e-mail.');
+  linhas.push(`\n📲 E você pode acessar os seus ingressos a qualquer momento em ${baseUrl()}/meus-ingressos (é só buscar pelo CPF, e-mail ou WhatsApp da compra).`);
   return linhas.join('\n');
 }
 
@@ -414,8 +415,8 @@ async function processar(ev) {
         return;
       }
       const resp = cpf.length === 11 || email
-        ? 'Não encontrei ingresso com esse dado 😕 Confira se é o mesmo CPF ou e-mail usado na compra/inscrição e me mande de novo (só ele na mensagem). Se preferir, veja em ' + baseUrl() + '/meus-ingressos'
-        : `Não encontrei ingresso no número deste WhatsApp 😕 Me manda o *CPF* ou o *e-mail* usado na compra/inscrição (só ele na mensagem) que eu procuro. Também dá para ver em ${baseUrl()}/meus-ingressos`;
+        ? 'Não encontrei ingresso com esse dado 😕 Confira se é o mesmo CPF ou e-mail usado na compra/inscrição e me mande de novo (só ele na mensagem). Você também pode acessar os seus ingressos a qualquer momento em ' + baseUrl() + '/meus-ingressos (busca pelo CPF, e-mail ou WhatsApp da compra).'
+        : `Não encontrei ingresso no número deste WhatsApp 😕 Me manda o *CPF* ou o *e-mail* usado na compra/inscrição (só ele na mensagem) que eu procuro. Você também pode acessar os seus ingressos a qualquer momento em ${baseUrl()}/meus-ingressos (busca pelo CPF, e-mail ou WhatsApp da compra).`;
       await enviar(c, to, resp);
       davi.anotar(ev.from, texto, resp);
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'ingresso não encontrado' });
