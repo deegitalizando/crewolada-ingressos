@@ -104,6 +104,9 @@
           <label>Quais
             <select name="quais"><option value="pagos">Compras pagas</option><option value="gratuitos">Gratuitos e cortesias</option><option value="pendentes">Pendentes</option><option value="cancelados">Cancelados</option><option value="todos">Todos</option></select>
           </label>
+          <label>DDD do WhatsApp (opcional)
+            <input name="ddd" inputmode="numeric" maxlength="2" pattern="[1-9][0-9]" placeholder="ex.: 21 (vazio = todos)" />
+          </label>
         </div>
         <button type="submit">Baixar CSV</button>
         <p class="hint" style="margin:0; text-align:left">Dados pessoais (LGPD): use só para a finalidade informada ao comprador, como avisar sobre eventos, e não compartilhe o arquivo.</p>

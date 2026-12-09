@@ -42,9 +42,17 @@ function tipoDoPedido(o) {
 }
 const isGratuito = (o) => o.isCourtesy || o.isFree || o.productId === 'gratuito';
 
-function selecionar(db, { evento, quais }) {
+// Area code (DDD) of a Brazilian phone: "+55 21 9...", "21 9..." or "(21) 9..." -> "21".
+function dddDe(p) {
+  const n = normalizePhone(onlyDigits(p));
+  const ddi = process.env.DEFAULT_COUNTRY_CODE || '55';
+  return n.startsWith(ddi) && n.length >= ddi.length + 10 ? n.slice(ddi.length, ddi.length + 2) : '';
+}
+
+function selecionar(db, { evento, quais, ddd }) {
   return Object.values(db.orders || {}).filter((o) => {
     if (o.loteName === 'Lote Teste') return false; // test sales are never leads
+    if (ddd && dddDe(o.buyerPhone) !== ddd) return false;
     if (evento && evento !== 'todos' && orderEventId(o) !== evento) return false;
     switch (quais) {
       case 'gratuitos': return isGratuito(o) && o.status === 'paid';
@@ -63,8 +71,8 @@ function detalhes(o) {
   return `${o.quantity || 1}x`;
 }
 
-function montar(db, { tipo, evento, quais }, fmtDate) {
-  const pedidos = selecionar(db, { evento, quais }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+function montar(db, { tipo, evento, quais, ddd }, fmtDate) {
+  const pedidos = selecionar(db, { evento, quais, ddd }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const ticketsDe = {};
   Object.values(db.tickets || {}).forEach((t) => { (ticketsDe[t.orderId] = ticketsDe[t.orderId] || []).push(t); });
   const nomeEvento = (o) => getEventById(orderEventId(o)).name;
@@ -126,11 +134,13 @@ function registerLeadsRoutes(app, { requireAdminAuth, formatDatetimeBrasiliaDisp
     const tipo = ['contatos', 'pedidos', 'participantes'].includes(req.query.tipo) ? req.query.tipo : 'contatos';
     const quais = ['pagos', 'gratuitos', 'pendentes', 'cancelados', 'todos'].includes(req.query.quais) ? req.query.quais : 'pagos';
     const evento = EVENTS.some((e) => e.id === req.query.evento) ? req.query.evento : 'todos';
-    const rows = montar(store.load(), { tipo, evento, quais }, formatDatetimeBrasiliaDisplay);
+    // DDD of the buyer's WhatsApp (e.g. 21); empty = every area code.
+    const ddd = /^[1-9][0-9]$/.test(String(req.query.ddd || '').trim()) ? String(req.query.ddd).trim() : '';
+    const rows = montar(store.load(), { tipo, evento, quais, ddd }, formatDatetimeBrasiliaDisplay);
 
-    const slug = evento === 'todos' ? 'todos-eventos' : evento;
+    const slug = (evento === 'todos' ? 'todos-eventos' : evento) + (ddd ? `-ddd${ddd}` : '');
     const dia = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
-    console.log(`[leads] exportacao ${tipo}/${quais}/${evento}: ${rows.length - 1} linhas`);
+    console.log(`[leads] exportacao ${tipo}/${quais}/${evento}${ddd ? `/ddd${ddd}` : ''}: ${rows.length - 1} linhas`);
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', `attachment; filename="leads-${slug}-${tipo}-${quais}-${dia}.csv"`);
     res.set('Cache-Control', 'no-store');
@@ -138,4 +148,4 @@ function registerLeadsRoutes(app, { requireAdminAuth, formatDatetimeBrasiliaDisp
   });
 }
 
-module.exports = { registerLeadsRoutes, montar, selecionar, cell, fmtPhone };
+module.exports = { registerLeadsRoutes, montar, selecionar, cell, fmtPhone, dddDe };
