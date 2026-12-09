@@ -99,7 +99,7 @@
             </select>
           </label>
           <label>Formato
-            <select name="tipo"><option value="contatos">Contatos (1 linha por pessoa)</option><option value="pedidos">Pedidos (1 linha por compra)</option><option value="participantes">Participantes (1 linha por ingresso)</option></select>
+            <select name="tipo"><option value="contatos">Contatos (1 linha por pessoa)</option><option value="pedidos">Pedidos (1 linha por compra)</option><option value="participantes">Participantes (1 linha por ingresso)</option><option value="sms">Para SMS (Comtele etc.): nome,telefone</option><option value="sms-numeros">Para SMS: só os números (TXT)</option></select>
           </label>
           <label>Quais
             <select name="quais"><option value="pagos">Compras pagas</option><option value="gratuitos">Gratuitos e cortesias</option><option value="pendentes">Pendentes</option><option value="cancelados">Cancelados</option><option value="todos">Todos</option></select>
@@ -109,6 +109,7 @@
           </label>
         </div>
         <button type="submit">Baixar CSV</button>
+        <p class="hint" style="margin:0; text-align:left">Os formatos <strong>Para SMS</strong> trazem só celulares (DDD + 9 dígitos, ex.: 21988887777), um por pessoa, sem fixos nem números inválidos — prontos para importar em plataformas de SMS.</p>
         <p class="hint" style="margin:0; text-align:left">Dados pessoais (LGPD): use só para a finalidade informada ao comprador, como avisar sobre eventos, e não compartilhe o arquivo.</p>
       </form>
       <label style="margin-bottom:14px; display:block">

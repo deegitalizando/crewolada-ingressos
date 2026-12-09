@@ -129,13 +129,44 @@ function montar(db, { tipo, evento, quais, ddd }, fmtDate) {
   return rows;
 }
 
+// Mobile numbers for SMS platforms (Comtele, Zenvia...): one per person, digits only,
+// DDD + 9 digits (e.g. 21988887777), landlines and invalid numbers left out.
+function celularesSms(db, { evento, quais, ddd }) {
+  const vistos = new Map();
+  selecionar(db, { evento, quais, ddd })
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .forEach((o) => {
+      const n = normalizePhone(onlyDigits(o.buyerPhone));
+      const local = n.startsWith('55') ? n.slice(2) : n;
+      if (!/^[1-9][1-9]9\d{8}$/.test(local) || vistos.has(local)) return;
+      vistos.set(local, String(o.buyerName || '').replace(/[,;"\r\n]+/g, ' ').replace(/\s+/g, ' ').trim());
+    });
+  return [...vistos.entries()].map(([fone, nome]) => ({ fone, nome }));
+}
+
 function registerLeadsRoutes(app, { requireAdminAuth, formatDatetimeBrasiliaDisplay }) {
   app.get('/admin/leads/exportar.csv', requireAdminAuth, (req, res) => {
-    const tipo = ['contatos', 'pedidos', 'participantes'].includes(req.query.tipo) ? req.query.tipo : 'contatos';
+    const tipo = ['contatos', 'pedidos', 'participantes', 'sms', 'sms-numeros'].includes(req.query.tipo) ? req.query.tipo : 'contatos';
     const quais = ['pagos', 'gratuitos', 'pendentes', 'cancelados', 'todos'].includes(req.query.quais) ? req.query.quais : 'pagos';
     const evento = EVENTS.some((e) => e.id === req.query.evento) ? req.query.evento : 'todos';
     // DDD of the buyer's WhatsApp (e.g. 21); empty = every area code.
     const ddd = /^[1-9][0-9]$/.test(String(req.query.ddd || '').trim()) ? String(req.query.ddd).trim() : '';
+    const dia0 = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+    if (tipo === 'sms' || tipo === 'sms-numeros') {
+      // Plain files the SMS platforms import: no BOM, comma, digits only.
+      const lista = celularesSms(store.load(), { evento, quais, ddd });
+      const nomeArq = `celulares-sms${ddd ? `-ddd${ddd}` : ''}-${quais}-${dia0}`;
+      console.log(`[leads] exportacao ${tipo}/${quais}/${evento}${ddd ? `/ddd${ddd}` : ''}: ${lista.length} celulares`);
+      res.set('Cache-Control', 'no-store');
+      if (tipo === 'sms-numeros') {
+        res.set('Content-Type', 'text/plain; charset=utf-8');
+        res.set('Content-Disposition', `attachment; filename="${nomeArq}.txt"`);
+        return res.send(lista.map((c) => c.fone).join('\r\n'));
+      }
+      res.set('Content-Type', 'text/csv; charset=utf-8');
+      res.set('Content-Disposition', `attachment; filename="${nomeArq}.csv"`);
+      return res.send(['nome,telefone', ...lista.map((c) => `${c.nome},${c.fone}`)].join('\r\n'));
+    }
     const rows = montar(store.load(), { tipo, evento, quais, ddd }, formatDatetimeBrasiliaDisplay);
 
     const slug = (evento === 'todos' ? 'todos-eventos' : evento) + (ddd ? `-ddd${ddd}` : '');
@@ -148,4 +179,4 @@ function registerLeadsRoutes(app, { requireAdminAuth, formatDatetimeBrasiliaDisp
   });
 }
 
-module.exports = { registerLeadsRoutes, montar, selecionar, cell, fmtPhone, dddDe };
+module.exports = { registerLeadsRoutes, montar, selecionar, cell, fmtPhone, dddDe, celularesSms };
