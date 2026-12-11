@@ -82,15 +82,15 @@
     const canvas = document.getElementById('foto-canvas');
     const ctx = canvas.getContext('2d');
     const W = 1080;
-    const H = 1080;
+    const H = Math.round(W * 1290 / 1219);
     canvas.width = W;
     canvas.height = H;
 
     // Window carved out of the frame artwork where the photo shows through
     // (measured from the frame's own transparent pixels, then scaled from
-    // its native 1254x1254 to this canvas's 1080x1080).
-    const K = W / 1254;
-    const WINDOW = { x: 26 * K, y: 44 * K, w: 1194 * K, h: 816 * K };
+    // its native 1219x1290 to this canvas's size).
+    const K = W / 1219;
+    const WINDOW = { x: 51 * K, y: 95 * K, w: 1123 * K, h: 665 * K };
 
     const fileInput = document.getElementById('file-input');
     const zoomRange = document.getElementById('zoom-range');
@@ -112,7 +112,7 @@
     const frameImg = new Image();
     let frameReady = false;
     frameImg.onload = () => { frameReady = true; render(); };
-    frameImg.src = '/img/foto-frame.webp?v=2';
+    frameImg.src = '/img/foto-frame.webp?v=3';
 
     function recalcPhotoFit() {
       if (!img) return;
