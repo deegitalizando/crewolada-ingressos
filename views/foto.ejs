@@ -90,7 +90,7 @@
     // (measured from the frame's own transparent pixels, then scaled from
     // its native 1254x1254 to this canvas's 1080x1080).
     const K = W / 1254;
-    const WINDOW = { x: 193 * K, y: 219 * K, w: 870 * K, h: 669 * K };
+    const WINDOW = { x: 26 * K, y: 44 * K, w: 1194 * K, h: 816 * K };
 
     const fileInput = document.getElementById('file-input');
     const zoomRange = document.getElementById('zoom-range');
@@ -112,7 +112,7 @@
     const frameImg = new Image();
     let frameReady = false;
     frameImg.onload = () => { frameReady = true; render(); };
-    frameImg.src = '/img/foto-frame.webp';
+    frameImg.src = '/img/foto-frame.webp?v=2';
 
     function recalcPhotoFit() {
       if (!img) return;
