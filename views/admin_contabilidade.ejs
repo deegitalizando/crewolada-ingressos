@@ -86,15 +86,18 @@
       <a href="/admin/bot" class="tab">Agente IA</a>
     </nav>
 
+    <% var evq = 'evento=' + encodeURIComponent(selectedEventId); %>
+    <%- include('partials/event_switcher') %>
     <main class="card">
       <div class="section-title" style="margin-top:0">
-        <h3>Borderô — <%= eventInfo.name %> (<%= eventInfo.dateLabel %>)</h3>
-        <a href="/contabilidade/exportar.csv" class="hint" style="margin:0">⬇ Exportar planilha (CSV)</a>
+        <h3>Borderô — <%= event.name %> (<%= event.dateLabel %>)</h3>
+        <a href="/contabilidade/exportar.csv?<%= evq %>" class="hint" style="margin:0">⬇ Exportar planilha (CSV)</a>
       </div>
+      <p class="hint" style="margin-top:-6px">Cada evento tem sua própria contabilidade: receitas, despesas e ingressos de um evento não somam nos outros.</p>
       <nav class="sub-tabs">
-        <a href="/contabilidade" class="<%= ver === 'resumo' ? 'active' : '' %>">Balanço</a>
-        <a href="/contabilidade?ver=receitas" class="<%= ver === 'receitas' ? 'active' : '' %>">Receitas</a>
-        <a href="/contabilidade?ver=despesas" class="<%= ver === 'despesas' ? 'active' : '' %>">Despesas</a>
+        <a href="/contabilidade?<%= evq %>" class="<%= ver === 'resumo' ? 'active' : '' %>">Balanço</a>
+        <a href="/contabilidade?ver=receitas&<%= evq %>" class="<%= ver === 'receitas' ? 'active' : '' %>">Receitas</a>
+        <a href="/contabilidade?ver=despesas&<%= evq %>" class="<%= ver === 'despesas' ? 'active' : '' %>">Despesas</a>
       </nav>
 
       <% if (msg === 'salvo') { %><div class="alert ok-box">Lançamento salvo.</div><% } %>
@@ -199,7 +202,7 @@
             <% if (mpSyncedAt) { %>última conferência em <%= new Date(mpSyncedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) %>.<% } else { %>ainda não conferido.<% } %>
             <% if (I.estimado) { %><br><span class="stat-sub"><%= I.pedidosNaoSincronizados %> pedido(s) (<%= brl(I.naoSincronizado) %>) sem conferência — contados pelo valor bruto até conferir.</span><% } %>
           </span>
-          <form action="/api/contabilidade/sincronizar-mp" method="POST" class="inline-form" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Consultando...'">
+          <form action="/api/contabilidade/sincronizar-mp?<%= evq %>" method="POST" class="inline-form" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Consultando...'">
             <button type="submit" class="mini-btn" style="padding:10px 16px; font-size:14px">🔄 Conferir com Mercado Pago</button>
           </form>
         </div>
@@ -260,8 +263,8 @@
                     <td><%= dataBr(l.data) %></td><td><%= l.categoria %></td><td style="white-space:normal"><%= l.descricao %></td><td><%= l.forma || '—' %></td>
                     <td class="num"><%= brl(l.valor) %></td><td class="num"><%= brl(l.taxa) %></td><td class="num"><%= brl(l.liquido) %></td>
                     <td class="actions">
-                      <a href="/contabilidade?ver=receitas&editar=<%= l.id %>#form-lancamento"><button type="button" class="btn-secondary mini-btn">Editar</button></a>
-                      <form action="/api/contabilidade/lancamentos/<%= l.id %>/excluir" method="POST" class="inline-form" onsubmit="return confirm('Excluir esta receita?')"><button type="submit" class="btn-secondary mini-btn">Excluir</button></form>
+                      <a href="/contabilidade?ver=receitas&<%= evq %>&editar=<%= l.id %>#form-lancamento"><button type="button" class="btn-secondary mini-btn">Editar</button></a>
+                      <form action="/api/contabilidade/lancamentos/<%= l.id %>/excluir?<%= evq %>" method="POST" class="inline-form" onsubmit="return confirm('Excluir esta receita?')"><button type="submit" class="btn-secondary mini-btn">Excluir</button></form>
                     </td>
                   </tr>
                 <% }) %>
@@ -313,10 +316,10 @@
                     </td>
                     <td class="actions">
                       <% if (l.faltaPagar > 0) { %>
-                        <form action="/api/contabilidade/lancamentos/<%= l.id %>/quitar" method="POST" class="inline-form" onsubmit="return confirm('Marcar como totalmente pago (<%= brl(l.valor) %>)?')"><button type="submit" class="mini-btn">Quitar</button></form>
+                        <form action="/api/contabilidade/lancamentos/<%= l.id %>/quitar?<%= evq %>" method="POST" class="inline-form" onsubmit="return confirm('Marcar como totalmente pago (<%= brl(l.valor) %>)?')"><button type="submit" class="mini-btn">Quitar</button></form>
                       <% } %>
-                      <a href="/contabilidade?ver=despesas&editar=<%= l.id %>#form-lancamento"><button type="button" class="btn-secondary mini-btn">Editar</button></a>
-                      <form action="/api/contabilidade/lancamentos/<%= l.id %>/excluir" method="POST" class="inline-form" onsubmit="return confirm('Excluir esta despesa?')"><button type="submit" class="btn-secondary mini-btn">Excluir</button></form>
+                      <a href="/contabilidade?ver=despesas&<%= evq %>&editar=<%= l.id %>#form-lancamento"><button type="button" class="btn-secondary mini-btn">Editar</button></a>
+                      <form action="/api/contabilidade/lancamentos/<%= l.id %>/excluir?<%= evq %>" method="POST" class="inline-form" onsubmit="return confirm('Excluir esta despesa?')"><button type="submit" class="btn-secondary mini-btn">Excluir</button></form>
                     </td>
                   </tr>
                 <% }) %>
@@ -336,6 +339,7 @@
         <form action="/api/contabilidade/lancamentos" method="POST" class="grid-form" id="lanc-form">
           <input type="hidden" name="tipo" value="<%= tipo %>" />
           <% if (e) { %><input type="hidden" name="id" value="<%= e.id %>" /><% } %>
+          <% if (!e) { %><input type="hidden" name="eventId" value="<%= selectedEventId %>" /><% } %>
 
           <% if (tipo === 'despesa') { %>
             <div class="full">
@@ -347,6 +351,13 @@
             </div>
           <% } %>
 
+          <% if (e) { %>
+            <label>Evento
+              <select name="eventId">
+                <% eventosTodos.forEach(function(ev) { %><option value="<%= ev.id %>" <%= ev.id === e.eventId ? 'selected' : '' %>><%= ev.name %> · <%= ev.dateLabel %></option><% }) %>
+              </select>
+            </label>
+          <% } %>
           <label>Setor
             <select name="setor" id="lanc-setor">
               <% Object.keys(setores).forEach(function(k) { %><option value="<%= k %>" <%= e && e.setor === k ? 'selected' : '' %>><%= setores[k] %></option><% }) %>
@@ -397,7 +408,7 @@
 
           <div class="full" style="display:flex; gap:8px; flex-wrap:wrap">
             <button type="submit" style="width:auto; padding:12px 24px; margin:0"><%= e ? 'Salvar alterações' : (tipo === 'despesa' ? 'Adicionar despesa' : 'Adicionar receita') %></button>
-            <% if (e) { %><a href="/contabilidade?ver=<%= ver %>"><button type="button" class="btn-secondary" style="width:auto; padding:12px 24px; margin:0">Cancelar</button></a><% } %>
+            <% if (e) { %><a href="/contabilidade?ver=<%= ver %>&<%= evq %>"><button type="button" class="btn-secondary" style="width:auto; padding:12px 24px; margin:0">Cancelar</button></a><% } %>
           </div>
         </form>
         <p class="hint">
