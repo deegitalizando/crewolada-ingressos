@@ -134,7 +134,10 @@ function isValidWebhookSignature({ xSignature, xRequestId, dataId }) {
   const manifest = `id:${String(dataId).toLowerCase()};request-id:${xRequestId || ''};ts:${ts};`;
   const computedHash = crypto.createHmac('sha256', secret).update(manifest).digest('hex');
 
-  return crypto.timingSafeEqual(Buffer.from(computedHash), Buffer.from(receivedHash));
+  const a = Buffer.from(computedHash);
+  const b = Buffer.from(receivedHash);
+  if (a.length !== b.length) return false; // timingSafeEqual lanca erro com tamanhos diferentes
+  return crypto.timingSafeEqual(a, b);
 }
 
 module.exports = {
