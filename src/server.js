@@ -868,7 +868,55 @@ app.post('/meus-ingressos', (req, res) => {
   res.render('meus_ingressos', { eventInfo, error: null, groups, termo });
 });
 
-app.get('/api/pedido/:id/status', (req, res) => {
+// ---------------------------------------------------------------------
+// Conferencia de pagamentos pendentes direto no Mercado Pago
+// ---------------------------------------------------------------------
+// O pedido so vira "pago" quando o webhook do Mercado Pago chega. Se ele
+// falhar (assinatura invalida, servidor fora do ar...), o comprador paga e
+// fica sem ingresso. Aqui o proprio site pergunta ao MP pelo pagamento do
+// pedido e, se estiver aprovado, libera os ingressos normalmente.
+const ultimaConferenciaMp = new Map(); // orderId -> timestamp
+
+async function conferirPagamentoPendente(orderId, { minIntervalMs = 20000 } = {}) {
+  const order = store.load().orders[orderId];
+  if (!order || order.status !== 'pending' || order.isCourtesy) return false;
+  if (!/^\d+$/.test(String(order.mpPaymentId || ''))) return false;
+  const last = ultimaConferenciaMp.get(orderId) || 0;
+  if (Date.now() - last < minIntervalMs) return false;
+  ultimaConferenciaMp.set(orderId, Date.now());
+
+  const payment = await mp.getPayment(order.mpPaymentId);
+  if (!payment || payment.status !== 'approved' || String(payment.external_reference) !== order.id) return false;
+  console.log(`[conferencia-mp] pedido ${order.id} aprovado no MP (${payment.id}) sem webhook: liberando ingressos.`);
+  await approveOrder(order.id, payment.id, eventInfoFor(order));
+  return true;
+}
+
+async function conferirPendentesRecentes() {
+  const limite = Date.now() - 3 * 24 * 3600000;
+  const pendentes = Object.values(store.load().orders).filter(
+    (o) => o.status === 'pending' && Date.parse(o.createdAt || 0) >= limite
+  );
+  for (const o of pendentes) {
+    try {
+      await conferirPagamentoPendente(o.id, { minIntervalMs: 0 });
+    } catch (err) {
+      console.error(`[conferencia-mp] falha no pedido ${o.id}:`, err.message);
+    }
+  }
+}
+
+function startConferenciaMpScheduler() {
+  setTimeout(() => conferirPendentesRecentes().catch(() => {}), 30000);
+  setInterval(() => conferirPendentesRecentes().catch(() => {}), 5 * 60000);
+}
+
+app.get('/api/pedido/:id/status', async (req, res) => {
+  try {
+    await conferirPagamentoPendente(req.params.id);
+  } catch (err) {
+    console.error(`[conferencia-mp] falha no pedido ${req.params.id}:`, err.message);
+  }
   const db = store.load();
   const order = db.orders[req.params.id];
   if (!order) return res.status(404).json({ error: 'not_found' });
@@ -2108,4 +2156,5 @@ app.listen(PORT, () => {
   musicas.startMusicScheduler();
   startAutomacoesScheduler();
   waFila.startWaFilaScheduler();
+  startConferenciaMpScheduler();
 });
