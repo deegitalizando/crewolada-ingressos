@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const store = require('./store');
 const mp = require('./mercadopago');
+const { EVENTS, currentEvent, inEvent, eventStatus } = require('./event');
 
 // Borderô do evento. Receitas vêm de dois setores (bilheteria e bar); as
 // despesas de cada setor são classificadas em fixas (não mudam com o público:
@@ -72,10 +73,49 @@ function normalizeLancamento(l) {
   return out;
 }
 
-function getContabilidade(db) {
-  const conta = { lancamentos: [], categoriasExtras: {}, ...(db.contabilidade || {}) };
-  return { ...conta, lancamentos: conta.lancamentos.map(normalizeLancamento) };
+// Every entry belongs to one event: each event has its own borderô, nothing
+// is carried over from one event to the next. Entries saved before this split
+// have no eventId; they go to the event they were entered for — the first paid,
+// not-cancelled event happening on or after the day they were created (with a
+// 2-day grace, for bills paid right after the party). The admin can still move
+// an entry to another event by editing it.
+const DAY_MS = 24 * 3600 * 1000;
+function eventoProvavel(l) {
+  const ref = Date.parse(l.createdAt || l.updatedAt || '') || Date.now();
+  const candidatos = EVENTS.filter((e) => !e.free && !e.cancelledAt && e.startAt);
+  const ev = candidatos.find((e) => Date.parse(e.startAt) + 2 * DAY_MS >= ref) || candidatos[candidatos.length - 1];
+  return (ev || currentEvent).id;
 }
+
+// Stamps eventId on entries saved before the split. Returns true if it changed anything.
+function migrarEventos(conta) {
+  let changed = false;
+  (conta.lancamentos || []).forEach((l) => {
+    if (!l.eventId) { l.eventId = eventoProvavel(l); changed = true; }
+  });
+  return changed;
+}
+
+function getContabilidade(db, eventId) {
+  const conta = { lancamentos: [], categoriasExtras: {}, mpSyncedAtPorEvento: {}, ...(db.contabilidade || {}) };
+  const lancamentos = conta.lancamentos
+    .map((l) => ({ ...l, eventId: l.eventId || eventoProvavel(l) }))
+    .filter((l) => !eventId || l.eventId === eventId)
+    .map(normalizeLancamento);
+  return { ...conta, lancamentos };
+}
+
+// Events offered in the switcher: the one on sale, plus any with orders or entries.
+function eventosDaContabilidade(db, conta) {
+  const orders = Object.values(db.orders || {});
+  const comLancamento = new Set((conta.lancamentos || []).map((l) => l.eventId));
+  const statusLabels = { atual: 'atual', anterior: 'anterior', futuro: 'futuro', cancelado: 'cancelado' };
+  return EVENTS
+    .filter((e) => e.id === currentEvent.id || comLancamento.has(e.id) || orders.some((o) => inEvent(o, e.id)))
+    .map((e) => ({ id: e.id, name: e.name, dateLabel: e.dateLabel, statusLabel: statusLabels[eventStatus(e)] }));
+}
+
+const eventoValido = (id) => (EVENTS.some((e) => e.id === id) ? id : null);
 
 // Default categories plus any the admin created ("+ Nova categoria").
 function getCategorias(conta) {
@@ -99,10 +139,10 @@ function getCategorias(conta) {
 // fees, refunds, chargebacks) and caches them on the order as `order.mp`.
 // Pending orders are checked too, to catch payments MP approved but whose
 // webhook never reached us.
-async function syncMercadoPago() {
+async function syncMercadoPago(eventId = null) {
   const db = store.load();
   const orders = Object.values(db.orders).filter(
-    (o) => !o.isCourtesy && /^\d+$/.test(String(o.mpPaymentId || '')) && ['paid', 'pending'].includes(o.status)
+    (o) => (!eventId || inEvent(o, eventId)) && !o.isCourtesy && /^\d+$/.test(String(o.mpPaymentId || '')) && ['paid', 'pending'].includes(o.status)
   );
 
   const results = {};
@@ -140,7 +180,10 @@ async function syncMercadoPago() {
     Object.entries(results).forEach(([id, mpData]) => {
       if (d.orders[id]) d.orders[id].mp = mpData;
     });
-    d.contabilidade = { ...(d.contabilidade || {}), mpSyncedAt: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const conta = (d.contabilidade = { ...(d.contabilidade || {}) });
+    if (eventId) conta.mpSyncedAtPorEvento = { ...(conta.mpSyncedAtPorEvento || {}), [eventId]: now };
+    else conta.mpSyncedAt = now;
   });
 
   return { consultados: Object.keys(results).length, falhas };
@@ -160,9 +203,10 @@ function paymentLabel(mpData) {
 }
 
 // Online ticket sales, crossed with what Mercado Pago actually paid out.
-function buildIngressos(db) {
-  const orders = Object.values(db.orders);
-  const tickets = Object.values(db.tickets);
+function buildIngressos(db, eventId) {
+  const orders = Object.values(db.orders).filter((o) => inEvent(o, eventId));
+  const orderIds = new Set(orders.map((o) => o.id));
+  const tickets = Object.values(db.tickets).filter((x) => orderIds.has(x.orderId));
   const paid = orders.filter((o) => o.status === 'paid' && !o.isCourtesy);
 
   const porLote = {};
@@ -247,11 +291,11 @@ function totaisDespesas(list) {
   return { total: sum(list, (l) => l.valor), pago: sum(list, (l) => l.valorPago), falta: sum(list, (l) => l.faltaPagar) };
 }
 
-function buildBordero(db, conta) {
+function buildBordero(db, conta, eventId) {
   const sortByDate = (a, b) => String(a.data || '').localeCompare(String(b.data || '')) || a.createdAt.localeCompare(b.createdAt);
   const receitas = conta.lancamentos.filter((l) => l.tipo === 'receita').sort(sortByDate);
   const despesas = conta.lancamentos.filter((l) => l.tipo === 'despesa').sort(sortByDate);
-  const ingressos = buildIngressos(db);
+  const ingressos = buildIngressos(db, eventId);
 
   const setores = {};
   Object.keys(SETORES).forEach((setor) => {
@@ -309,8 +353,9 @@ function csvCell(v) {
 }
 const csvMoney = (n) => round2(n).toFixed(2).replace('.', ',');
 
-function redirectBack(res, ver, msg) {
-  res.redirect(`/contabilidade?ver=${ver}${msg ? `&msg=${msg}` : ''}`);
+function redirectBack(res, ver, msg, eventId) {
+  const ev = eventId ? `&evento=${encodeURIComponent(eventId)}` : '';
+  res.redirect(`/contabilidade?ver=${ver}${ev}${msg ? `&msg=${msg}` : ''}`);
 }
 
 function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo }) {
@@ -319,20 +364,31 @@ function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo
       return res.render('admin_login', { eventInfo, error: null, next: '/contabilidade' });
     }
     const db = store.load();
-    const conta = getContabilidade(db);
+    // Persist the eventId guessed for old entries once, so it never shifts later.
+    if (migrarEventos({ lancamentos: [...(db.contabilidade?.lancamentos || [])] })) {
+      store.withDb((d) => { if (d.contabilidade) migrarEventos(d.contabilidade); })
+        .catch((err) => console.error('[contabilidade] falha ao migrar eventos:', err.message));
+    }
+    const eventId = eventoValido(req.query.evento) || currentEvent.id;
+    const event = EVENTS.find((e) => e.id === eventId) || currentEvent;
+    const conta = getContabilidade(db, eventId);
     const legacy = { bilheteria: 'receitas', bar: 'receitas' };
     const ver = ['receitas', 'despesas'].includes(req.query.ver) ? req.query.ver : legacy[req.query.ver] || 'resumo';
     const editing = req.query.editar ? conta.lancamentos.find((l) => l.id === req.query.editar) || null : null;
 
     res.render('admin_contabilidade', {
       eventInfo,
+      event,
+      events: eventosDaContabilidade(db, getContabilidade(db)),
+      selectedEventId: eventId,
+      eventosTodos: EVENTS.map((e) => ({ id: e.id, name: e.name, dateLabel: e.dateLabel })),
       ver,
       setores: SETORES,
       naturezas: NATUREZAS,
       formas: FORMAS,
       categorias: getCategorias(conta),
-      b: buildBordero(db, conta),
-      mpSyncedAt: conta.mpSyncedAt || null,
+      b: buildBordero(db, conta, eventId),
+      mpSyncedAt: conta.mpSyncedAtPorEvento?.[eventId] || null,
       editing,
       msg: req.query.msg || null,
     });
@@ -342,16 +398,18 @@ function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo
     const tipo = ['despesa', 'receita'].includes(req.body.tipo) ? req.body.tipo : null;
     const ver = tipo === 'receita' ? 'receitas' : 'despesas';
     const setor = SETORES[req.body.setor] ? req.body.setor : null;
+    const eventId = eventoValido(req.body.eventId) || currentEvent.id;
     // An expense can be entered as "paid X, still owe Y" without a total.
     const valor = parseValor(req.body.valor)
       || (tipo === 'despesa' ? round2(parseValor(req.body.valorPago) + parseValor(req.body.faltaPagar)) : 0);
-    if (!tipo || !setor || valor <= 0) return redirectBack(res, tipo ? ver : 'resumo', 'invalido');
+    if (!tipo || !setor || valor <= 0) return redirectBack(res, tipo ? ver : 'resumo', 'invalido', eventId);
 
     const novaCategoria = String(req.body.categoriaNova || '').trim().replace(/\s+/g, ' ').slice(0, 60);
     const categoria = novaCategoria || String(req.body.categoria || 'Outros').trim().slice(0, 80);
     const data = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
 
     const fields = {
+      eventId,
       tipo,
       setor,
       categoria,
@@ -386,47 +444,55 @@ function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo
       }
     });
 
-    redirectBack(res, ver, 'salvo');
+    redirectBack(res, ver, 'salvo', eventId);
   });
 
   app.post('/api/contabilidade/lancamentos/:id/excluir', requireAdminAuth, async (req, res) => {
     let ver = 'resumo';
+    let eventId = eventoValido(req.query.evento);
     await store.withDb((db) => {
       const conta = db.contabilidade || { lancamentos: [] };
       const l = conta.lancamentos.find((x) => x.id === req.params.id);
-      if (l) ver = ['receita', 'entrada'].includes(l.tipo) ? 'receitas' : 'despesas';
+      if (l) {
+        ver = ['receita', 'entrada'].includes(l.tipo) ? 'receitas' : 'despesas';
+        eventId = l.eventId || eventId;
+      }
       conta.lancamentos = conta.lancamentos.filter((x) => x.id !== req.params.id);
     });
-    redirectBack(res, ver, 'excluido');
+    redirectBack(res, ver, 'excluido', eventId);
   });
 
   // Pays off whatever is still owed on an expense.
   app.post('/api/contabilidade/lancamentos/:id/quitar', requireAdminAuth, async (req, res) => {
+    let eventId = eventoValido(req.query.evento);
     await store.withDb((db) => {
       const l = (db.contabilidade?.lancamentos || []).find((x) => x.id === req.params.id);
+      if (l) eventId = l.eventId || eventId;
       if (l && ['despesa', 'custo'].includes(l.tipo)) {
         l.valorPago = l.valor;
         l.vencimento = null;
         delete l.pago;
       }
     });
-    redirectBack(res, 'despesas', 'quitado');
+    redirectBack(res, 'despesas', 'quitado', eventId);
   });
 
   app.post('/api/contabilidade/sincronizar-mp', requireAdminAuth, async (req, res) => {
+    const eventId = eventoValido(req.query.evento) || currentEvent.id;
     try {
-      const { consultados, falhas } = await syncMercadoPago();
-      redirectBack(res, 'receitas', falhas ? `sync-parcial-${consultados}-${falhas}` : `sync-ok-${consultados}`);
+      const { consultados, falhas } = await syncMercadoPago(eventId);
+      redirectBack(res, 'receitas', falhas ? `sync-parcial-${consultados}-${falhas}` : `sync-ok-${consultados}`, eventId);
     } catch (err) {
       console.error('[contabilidade] sincronizacao MP falhou:', err.message);
-      redirectBack(res, 'receitas', 'sync-erro');
+      redirectBack(res, 'receitas', 'sync-erro', eventId);
     }
   });
 
   // Excel-friendly CSV (";" separator, comma decimals, UTF-8 BOM).
   app.get('/contabilidade/exportar.csv', requireAdminAuth, (req, res) => {
     const db = store.load();
-    const conta = getContabilidade(db);
+    const eventId = eventoValido(req.query.evento) || currentEvent.id;
+    const conta = getContabilidade(db, eventId);
     const rows = [[
       'Tipo', 'Setor', 'Natureza', 'Data', 'Vencimento', 'Categoria', 'Descricao', 'Forma',
       'Valor', 'Taxa', 'Liquido', 'Valor pago', 'Falta pagar', 'Status',
@@ -445,7 +511,7 @@ function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo
     });
 
     Object.values(db.orders)
-      .filter((o) => o.status === 'paid' && !o.isCourtesy)
+      .filter((o) => inEvent(o, eventId) && o.status === 'paid' && !o.isCourtesy)
       .forEach((o) => {
         const net = o.mp ? receivedFromMp(o.mp) : o.totalAmount;
         rows.push([
@@ -457,7 +523,7 @@ function registerContabilidadeRoutes(app, { isAdmin, requireAdminAuth, eventInfo
 
     const csv = '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
     res.set('Content-Type', 'text/csv; charset=utf-8');
-    res.set('Content-Disposition', 'attachment; filename="bordero-crewolada.csv"');
+    res.set('Content-Disposition', `attachment; filename="bordero-${eventId}.csv"`);
     res.send(csv);
   });
 }
