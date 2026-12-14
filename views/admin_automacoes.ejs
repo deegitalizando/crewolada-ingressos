@@ -94,12 +94,19 @@
       <% if (msg) { %><div class="ok-msg"><%= msg %></div><% } %>
       <% if (erro) { %><div class="err-msg"><%= erro %></div><% } %>
 
-      <% const waOk = waCfg.ativo && waCfg.evolutionUrl && waCfg.apiKey && waCfg.instancia; %>
+      <% const waOk = waCfg.ativo && waCfg.evolutionUrl && waCfg.apiKey && waCfg.instancia;
+         const chipOn = evo.estado === 'open';
+         const chipTxt = { open: 'conectado', close: 'desconectado — gere o QR Code em Conexões', connecting: 'aguardando leitura do QR Code', inexistente: 'ainda não criado — gere o QR Code em Conexões', sem_config: 'falta configurar em Conexões', erro: 'sem resposta da Evolution' }[evo.estado] || evo.estado; %>
+      <% if (evo.pausa) { %>
+        <div class="err-msg">⏸️ <strong>Envios em massa pausados automaticamente</strong> em <%= fmt(evo.pausa.em) %>: <%= evo.pausa.motivo %>. Confira se o chip de disparos continua conectado (e não foi bloqueado) antes de liberar.
+          <form method="POST" action="/admin/automacoes/evolution/liberar" style="margin-top:8px"><input type="hidden" name="aba" value="<%= aba %>" /><button class="small-btn">Liberar envios</button></form>
+        </div>
+      <% } %>
 
       <% if (aba === 'inicio') { %>
         <div class="conn">
           <div class="conn-box">
-            <div><span class="dot <%= waOk ? 'on' : 'off' %>"></span><strong>WhatsApp</strong> — <%= waOk ? 'ativo' : (waCfg.ativo ? 'faltam credenciais' : 'desligado') %></div>
+            <div><span class="dot <%= waOk && chipOn ? 'on' : 'off' %>"></span><strong>Chip de disparos (Evolution)</strong> — <%= !waCfg.ativo ? 'desligado' : chipTxt %></div>
             <p class="hint" style="margin:6px 0 0">Responde mensagens por palavra-chave e faz disparos com fila e intervalo.</p>
           </div>
         </div>
@@ -210,8 +217,9 @@
       <% } %>
 
       <% if (aba === 'disparos') { %>
-        <p class="hint" style="margin-top:0">Mensagens em massa pelo WhatsApp conectado na Evolution API. Os envios saem um por vez, com intervalo aleatório, só dentro da janela de horário (<%= waCfg.janelaInicio %>h às <%= waCfg.janelaFim %>h) e até <%= waCfg.limiteDiario %> por dia — isso reduz muito o risco de bloqueio do número. Quem respondeu SAIR nunca recebe.</p>
-        <% if (!waOk) { %><div class="err-msg">O WhatsApp ainda não está ativo em <a href="/admin/automacoes?aba=config" style="color:inherit">Conexões</a>. Você pode agendar, mas nada sai até ligar.</div><% } %>
+        <p class="hint" style="margin-top:0">Mensagens em massa pelo <strong>chip de disparos</strong> (Evolution API) — nunca pelo número oficial, que fica só para o atendimento. Travas de segurança: <strong>uma mensagem por vez</strong>, no mínimo <strong>1 minuto</strong> entre cada envio (somando todos os disparos e a fila de E-mail e WhatsApp), só das <%= waCfg.janelaInicio %>h às <%= waCfg.janelaFim %>h, até <%= waCfg.limiteDiario %> por dia, nada sai com o chip desconectado e tudo pausa sozinho depois de 3 falhas seguidas. Quem respondeu SAIR nunca recebe.</p>
+        <p class="hint"><span class="dot <%= chipOn ? 'on' : 'off' %>"></span> Chip de disparos: <strong><%= chipTxt %></strong><%= !waCfg.ativo ? ' · as automações do WhatsApp estão desligadas em Conexões' : '' %></p>
+        <% if (!waOk || !chipOn) { %><div class="err-msg">Você pode agendar, mas nada sai até o chip estar conectado e as automações ligadas em <a href="/admin/automacoes?aba=config" style="color:inherit">Conexões</a>. Nada é perdido: a fila espera.</div><% } %>
 
         <% st.disparos.forEach((d) => { const feitos = (d.fila || []).filter((f) => f.status !== 'pendente').length; %>
           <div class="rule">
@@ -226,6 +234,7 @@
               <span class="chip"><%= d.total %> contatos</span>
               <span class="chip">início <%= fmt(d.agendadoPara) %></span>
               <span class="chip">intervalo <%= d.intervaloMin %>–<%= d.intervaloMax %>s</span>
+              <% if (d.aviso && ['agendado', 'enviando'].includes(d.status)) { %><span class="chip">⏳ esperando: <%= d.aviso %></span><% } %>
             </div>
             <div class="reply"><%= d.mensagem %></div>
             <div class="acts">
@@ -261,12 +270,13 @@
               </select>
             </label>
             <label>Início (horário de Brasília — vazio = agora)<input type="datetime-local" name="agendadoPara" /></label>
-            <label>Intervalo mínimo entre envios (s)<input type="number" name="intervaloMin" min="10" value="25" /></label>
-            <label>Intervalo máximo (s)<input type="number" name="intervaloMax" min="10" value="60" /></label>
+            <label>Intervalo mínimo entre envios (s, mínimo 60)<input type="number" name="intervaloMin" min="60" value="60" /></label>
+            <label>Intervalo máximo (s)<input type="number" name="intervaloMax" min="60" value="120" /></label>
           </div>
           <label data-origem="lista">Contatos (um por linha: número e, se quiser, o nome)<textarea class="t" name="lista" placeholder="21999998888 Maria Silva&#10;(21) 98888-7777 João"></textarea></label>
           <label>Mensagem (use {{nome}} / {{primeiroNome}}; variações separadas por |||)<textarea class="t" name="mensagem" required style="min-height:120px" placeholder="Oi {{primeiroNome}}! O 2º lote da {{evento}} vira amanhã. Garanta o seu: https://crewolada.com ||| Fala {{primeiroNome}}! Últimas horas do lote atual da {{evento}} 🔥 https://crewolada.com"></textarea></label>
           <label>Mídia (link público de imagem, vídeo ou PDF — opcional)<input name="midiaUrl" placeholder="https://crewolada.com/img/flyer.jpg" /></label>
+          <label class="switch"><input type="checkbox" name="rodapeOficial" checked /> Incluir “Dúvidas? Fale com a Crew no nosso WhatsApp oficial: <%= evo.linkOficial %>” (as respostas vão para o número oficial, onde o Davi atende)</label>
           <label class="switch"><input type="checkbox" name="rodapeSair" checked /> Incluir “Para não receber mais, responda SAIR.”</label>
           <div class="hint" id="previa">—</div>
           <button type="submit">Agendar disparo</button>
@@ -488,11 +498,55 @@
             </details>
           <% } %>
         </div>
-        <h3 style="margin-top:0">WhatsApp (Evolution API)</h3>
+        <h3 style="margin-top:0">Chip de disparos (Evolution API)</h3>
+        <p class="hint" style="margin-top:0">Use um <strong>chip diferente</strong> do número oficial: o oficial (acima) fica na API da Meta para o atendimento; este chip só faz os disparos em massa. Se um dia ele for bloqueado, o atendimento continua.</p>
+        <div class="rule" id="chip-box">
+          <p style="margin:0"><span class="dot <%= evo.estado === 'open' ? 'on' : 'off' %>" id="chip-dot"></span> Instância <strong><%= waCfg.instancia || '—' %></strong>: <strong id="chip-estado"><%= chipTxt %></strong></p>
+          <div class="btn-row" style="flex-wrap:wrap;margin-top:10px">
+            <% if (evo.estado !== 'open') { %><button type="button" class="small-btn" id="chip-qr">Gerar QR Code para conectar o chip</button><% } %>
+            <% if (evo.estado === 'open' || evo.estado === 'connecting') { %><form method="POST" action="/admin/automacoes/evolution/desconectar" onsubmit="return confirm('Desconectar o chip de disparos?')"><button class="small-btn btn-secondary">Desconectar chip</button></form><% } %>
+          </div>
+          <div id="chip-qr-area" style="display:none;margin-top:12px">
+            <p class="hint" style="margin-top:0">No celular do chip de disparos: WhatsApp → Aparelhos conectados → Conectar aparelho, e aponte para o código. Ele expira em ~40 s; se expirar, clique de novo.</p>
+            <img id="chip-qr-img" alt="QR Code" style="width:260px;height:260px;background:#fff;border-radius:12px;padding:8px" />
+            <p class="hint" id="chip-pair"></p>
+          </div>
+          <p class="hint" id="chip-msg"></p>
+        </div>
+        <script>
+          (function () {
+            var btn = document.getElementById('chip-qr');
+            if (!btn) return;
+            var msg = document.getElementById('chip-msg');
+            var poll;
+            btn.addEventListener('click', function () {
+              btn.disabled = true; msg.textContent = 'Gerando QR Code…';
+              fetch('/admin/automacoes/evolution/qr', { method: 'POST' })
+                .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+                .then(function (x) {
+                  btn.disabled = false;
+                  if (!x.ok) { msg.textContent = '❌ ' + (x.j.error || 'Não consegui gerar o QR Code'); return; }
+                  if (x.j.estado === 'open') { msg.textContent = '✅ O chip já está conectado.'; setTimeout(function () { location.reload(); }, 1000); return; }
+                  if (!x.j.base64) { msg.textContent = 'A Evolution não devolveu o QR Code. Tente de novo em alguns segundos.'; return; }
+                  document.getElementById('chip-qr-area').style.display = 'block';
+                  document.getElementById('chip-qr-img').src = x.j.base64;
+                  document.getElementById('chip-pair').textContent = x.j.pairingCode ? 'Ou use o código de pareamento: ' + x.j.pairingCode : '';
+                  msg.textContent = 'Aguardando a leitura…';
+                  clearInterval(poll);
+                  poll = setInterval(function () {
+                    fetch('/admin/automacoes/evolution/estado').then(function (r) { return r.json(); }).then(function (e) {
+                      if (e.estado === 'open') { clearInterval(poll); msg.textContent = '✅ Chip conectado!'; setTimeout(function () { location.reload(); }, 1200); }
+                    }).catch(function () {});
+                  }, 3000);
+                })
+                .catch(function () { btn.disabled = false; msg.textContent = '❌ Sem conexão com o site.'; });
+            });
+          })();
+        </script>
         <details>
           <summary>Como conectar</summary>
           <ol class="hint">
-            <li>Use a mesma Evolution API que já envia os ingressos: informe a URL do servidor, a API key e o nome da instância.</li>
+            <li>Informe a URL do servidor Evolution, a API key e o nome da instância do chip de disparos (se a instância não existir, o botão “Gerar QR Code” cria) e clique em Salvar.</li>
             <li>Na instância, em Webhook, cadastre a URL abaixo com o evento <code>MESSAGES_UPSERT</code> e deixe “Webhook by events” <strong>desligado</strong>.</li>
             <li>Se esse webhook hoje aponta para o n8n (agente de atendimento), coloque a URL do n8n em “Repassar para”: tudo que chega continua indo para lá.</li>
           </ol>

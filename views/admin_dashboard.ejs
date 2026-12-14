@@ -73,18 +73,8 @@
 
     <main class="card">
       <h3>Disparo em massa (WhatsApp)</h3>
-      <p class="hint" style="margin-top:0">Envia uma mensagem para todos os contatos da instancia Evolution API (usa o mesmo recurso de broadcast do n8n).</p>
-      <div id="broadcast-result" class="alert" style="display:none"></div>
-      <form class="form" id="broadcast-form">
-        <label>
-          Mensagem
-          <textarea name="mensagem" rows="4" required style="background:#1a1a1a;border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:12px 14px;color:var(--text);font-size:15px;font-family:inherit;"></textarea>
-        </label>
-        <button type="submit" <%= broadcastConfigured ? '' : 'disabled' %>>Enviar para todos os compradores</button>
-        <% if (!broadcastConfigured) { %>
-          <p class="hint">Configure N8N_BROADCAST_WEBHOOK_URL para habilitar este envio.</p>
-        <% } %>
-      </form>
+      <p class="hint" style="margin-top:0">Os disparos agora saem só pela fila protegida, pelo chip de disparos: uma mensagem por vez, no mínimo 1 minuto entre cada uma, dentro do horário e com limite por dia.</p>
+      <a href="/admin/automacoes?aba=disparos" class="small-btn" style="display:inline-block;text-decoration:none">Abrir Disparos WhatsApp</a>
     </main>
 
     <main class="card">
@@ -197,33 +187,6 @@
   </dialog>
 
   <script>
-    const form = document.getElementById('broadcast-form');
-    const resultBox = document.getElementById('broadcast-result');
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const mensagem = form.mensagem.value.trim();
-      if (!mensagem) return;
-      if (!confirm('Enviar esta mensagem para TODOS os compradores no WhatsApp?')) return;
-
-      const btn = form.querySelector('button');
-      btn.disabled = true;
-      try {
-        const res = await fetch('/api/admin/broadcast', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mensagem }),
-        });
-        const data = await res.json();
-        resultBox.style.display = 'block';
-        resultBox.textContent = res.ok ? 'Mensagem enviada para disparo!' : (data.error || 'Erro ao enviar.');
-      } catch (err) {
-        resultBox.style.display = 'block';
-        resultBox.textContent = 'Erro de conexao.';
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
     document.getElementById('leads-search').addEventListener('input', (e) => {
       const term = e.target.value.trim().toLowerCase();
       document.querySelectorAll('#leads-table tbody tr[data-search]').forEach((row) => {

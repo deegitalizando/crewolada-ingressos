@@ -18,8 +18,11 @@ const { renderTemplate } = require('./templates');
 //     and never the same version twice in a row;
 //   - never twice to the same number in the same send, never to who opted out
 //     (SAIR, list in /admin/automacoes).
-// Each queued item is one call to the n8n reminder webhook (WhatsApp + e-mail);
-// people without WhatsApp get their e-mail at once, outside the queue.
+// The WhatsApp goes out through the mass-send chip on Evolution (src/automacoes.js,
+// `envioEmMassa`), never through the official number: that gate also keeps at
+// least 1 min between any two bulk messages, holds everything while the chip is
+// disconnected and pauses after repeated failures. The e-mail of each item goes
+// through the n8n reminder webhook; people without WhatsApp get it at once.
 // ---------------------------------------------------------------------------
 
 const TZ = 'America/Sao_Paulo';
@@ -34,6 +37,7 @@ const DEFAULTS = {
   limiteDiario: 150,
   versoes: 5,
   iaAtiva: true,
+  linkOficial: true,
   pausado: false,
 };
 
@@ -45,26 +49,28 @@ const int = (v, min, max, d) => {
 function getConfig(db) {
   const c = (db.waEnvio && db.waEnvio.config) || {};
   return {
-    intervaloSeg: int(c.intervaloSeg, 30, 3600, DEFAULTS.intervaloSeg),
+    intervaloSeg: int(c.intervaloSeg, 60, 3600, DEFAULTS.intervaloSeg),
     variacaoPct: int(c.variacaoPct, 0, 60, DEFAULTS.variacaoPct),
     janelaInicio: int(c.janelaInicio, 0, 23, DEFAULTS.janelaInicio),
     janelaFim: int(c.janelaFim, 0, 24, DEFAULTS.janelaFim) % 24,
     limiteDiario: int(c.limiteDiario, 1, 2000, DEFAULTS.limiteDiario),
     versoes: int(c.versoes, 1, 10, DEFAULTS.versoes),
     iaAtiva: c.iaAtiva !== false,
+    linkOficial: c.linkOficial !== false,
     pausado: c.pausado === true,
   };
 }
 
 function parseConfig(body, atual) {
   return {
-    intervaloSeg: int(body.intervaloSeg, 30, 3600, atual.intervaloSeg),
+    intervaloSeg: int(body.intervaloSeg, 60, 3600, atual.intervaloSeg),
     variacaoPct: int(body.variacaoPct, 0, 60, atual.variacaoPct),
     janelaInicio: int(body.janelaInicio, 0, 23, atual.janelaInicio),
     janelaFim: int(body.janelaFim, 0, 24, atual.janelaFim) % 24,
     limiteDiario: int(body.limiteDiario, 1, 2000, atual.limiteDiario),
     versoes: int(body.versoes, 1, 10, atual.versoes),
     iaAtiva: body.iaAtiva === 'on',
+    linkOficial: body.linkOficial === 'on',
     pausado: atual.pausado,
   };
 }
@@ -167,6 +173,7 @@ async function gerarVersoes(template, cfg) {
 
 let nextWakeAt = 0;
 let running = false;
+let motivoEspera = '';
 const wake = () => { nextWakeAt = 0; };
 
 function optoutSet(db) {
@@ -268,18 +275,29 @@ async function tick() {
     if (optoutSet(db).has(item.whatsapp)) {
       status = 'ignorado';
     } else {
-      try {
-        await sendReminder({ nome: item.nome, whatsapp: item.whatsapp, email: item.email, mensagem: item.mensagem });
-      } catch (err) {
-        status = 'falha';
-        erro = err.message;
+      const automacoes = require('./automacoes');
+      const texto = item.mensagem + (cfg.linkOficial ? automacoes.rodapeOficialTexto() : '');
+      const r = await automacoes.envioEmMassa(item.whatsapp, texto);
+      if (r.aguardar) {
+        // Chip offline, paused or too soon after another bulk message: the item
+        // stays in the queue untouched (not marked as failed).
+        motivoEspera = r.motivo;
+        nextWakeAt = Date.now() + r.aguardar;
+        return;
+      }
+      motivoEspera = '';
+      if (!r.ok) { status = 'falha'; erro = r.erro; }
+      // The e-mail goes once, whether or not the WhatsApp got through.
+      if (item.email && !item.emailEnviado) {
+        sendReminder({ nome: item.nome, whatsapp: '', email: item.email, mensagem: item.mensagem })
+          .catch((err) => console.error(`[waFila] falha no e-mail para ${item.email}:`, err.message));
       }
     }
     const espera = status === 'ignorado' ? 1000 : proximaEspera(cfg);
     await store.withDb((d) => {
       d.waEnvio = getFila(d);
       const x = d.waEnvio.itens.find((i) => i.id === item.id);
-      if (x) { x.status = status; x.enviadoEm = new Date().toISOString(); if (erro) x.erro = erro; }
+      if (x) { x.status = status; x.enviadoEm = new Date().toISOString(); if (erro) x.erro = erro; if (x.email && status !== 'ignorado') x.emailEnviado = true; }
       if (status === 'enviado') d.waEnvio.enviosDia[hoje] = (d.waEnvio.enviosDia[hoje] || 0) + 1;
       const corte = diaBrasilia(new Date(Date.now() - 7 * 86400000));
       Object.keys(d.waEnvio.enviosDia).forEach((k) => { if (k < corte) delete d.waEnvio.enviosDia[k]; });
@@ -312,6 +330,8 @@ function resumo(db) {
     enviadosHoje: hoje,
     falhas: f.itens.filter((i) => i.status === 'falha').length,
     proximoEnvioEm: f.proximoEnvioEm,
+    motivoEspera: pendentes ? motivoEspera : '',
+    pausaMassa: (db.automacoes || {}).pausaMassa || null,
     duracaoMin: Math.round((pendentes * cfg.intervaloSeg) / 60),
     porDia,
     dias: porDia ? Math.ceil(pendentes / porDia) : 0,
@@ -357,6 +377,7 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
 }
 
 module.exports = {
+  acordar: wake,
   enfileirar, startWaFilaScheduler, registerWaFilaRoutes, resumo, getConfig,
-  _internals: { versoesLocais, gerarVersoes, dentroDaJanela, proximaEspera },
+  _internals: { versoesLocais, gerarVersoes, dentroDaJanela, proximaEspera, tick },
 };
