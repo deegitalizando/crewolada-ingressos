@@ -139,13 +139,16 @@ async function checkAndSendReminders() {
     });
 
     if (campaign.filtros) {
-      const pessoas = montarPublico(store.load(), campaign.filtros);
+      // canal 'whatsapp' = new campaigns of the WhatsApp tab (no e-mail); older ones sent both.
+      const soWa = campaign.canal === 'whatsapp';
+      const pessoas = montarPublico(store.load(), soWa ? { ...campaign.filtros, canal: 'whatsapp' } : campaign.filtros);
       await enfileirar({
         origem: 'campanha',
-        titulo: `Campanha · ${pessoas.length} pessoas`,
+        canal: soWa ? 'whatsapp' : 'ambos',
+        titulo: `Campanha${soWa ? ' WhatsApp' : ''} · ${pessoas.length} pessoas`,
         template: campaign.mensagem,
         varsBase: { ...eventTemplateVars(currentEvent), link: `${process.env.BASE_URL || 'https://crewolada.com'}` },
-        destinatarios: pessoas.map((p) => ({ nome: p.nome, whatsapp: p.whatsapp, email: p.email })),
+        destinatarios: pessoas.map((p) => ({ nome: p.nome, whatsapp: p.whatsapp, email: soWa ? '' : p.email })),
       });
       continue;
     }

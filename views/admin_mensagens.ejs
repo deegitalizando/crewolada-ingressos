@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <title>Mensagens - Painel Admin - <%= eventInfo.name %></title>
+  <title>E-mail e WhatsApp - Painel Admin - <%= eventInfo.name %></title>
   <%- include('partials/head') %>
 </head>
 <body>
@@ -35,11 +35,262 @@
       <a href="/admin/bot" class="tab">Agente IA</a>
     </nav>
 
-    <main class="card">
-      <% if (saved) { %>
-        <div class="alert" style="background:rgba(34,197,94,0.15);border-color:#22c55e;color:#86efac">Salvo com sucesso.</div>
-      <% } %>
+    <style>
+      .abas { display:flex; gap:8px; margin:8px 0 16px; border-bottom:1px solid var(--card-border); flex-wrap:wrap }
+      .aba { background:none; border:0; border-bottom:3px solid transparent; color:var(--text-dim); font-weight:800; font-size:15px; padding:10px 14px; width:auto; margin:0; border-radius:0; cursor:pointer }
+      .aba.ativa { color:var(--accent); border-bottom-color:var(--accent) }
+      .aba-painel { display:none } .aba-painel.ativa { display:block }
+      .filtro-grupo { padding:12px 0; border-top:1px solid rgba(255,255,255,0.06) }
+      .filtro-grupo:first-of-type { border-top:0; padding-top:4px }
+      .filtro-titulo { font-weight:800; margin-bottom:8px }
+      .filtro-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:8px 20px }
+      .chips-row { display:flex; flex-wrap:wrap; gap:6px }
+      .chip-check { display:inline-flex; cursor:pointer }
+      .chip-check input { display:none }
+      .chip-check span { padding:6px 12px; border-radius:999px; background:#1a1a1a; border:1px solid var(--card-border); font-size:13px; color:var(--text-dim) }
+      .chip-check small { opacity:.7 }
+      .chip-check input:checked + span { background:var(--accent); border-color:var(--accent); color:#1a1200; font-weight:700 }
+      .chip-neg input:checked + span { background:#7f1d1d; border-color:#ef4444; color:#fecaca }
+      .publico-box { background:#141414; border:1px solid var(--card-border); border-radius:10px; padding:14px 16px }
+      .publico-previa { margin-top:10px; padding:10px 12px; border-radius:8px; background:rgba(244,185,66,0.08); color:var(--accent); font-size:14px }
+      .passo { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); margin:22px 0 8px; font-weight:800 }
+      .trava-lista { margin:0 0 12px; padding-left:18px; color:var(--text-dim); font-size:14px; line-height:1.6 }
+      .ok-box { background:rgba(34,197,94,0.15); border-color:#22c55e; color:#86efac }
+      .envio-box { background:#1a1a1a; border:1px solid var(--card-border); border-radius:6px; padding:12px 14px; margin-bottom:10px }
+      .btn-sm { width:auto; padding:6px 12px; font-size:12px; margin:0 }
+    </style>
 
+    <div class="abas" role="tablist">
+      <button type="button" class="aba" data-aba="whatsapp">💬 WhatsApp</button>
+      <button type="button" class="aba" data-aba="email">✉️ E-mail</button>
+      <button type="button" class="aba" data-aba="lembretes">⏰ Lembretes automáticos</button>
+    </div>
+
+    <% const w = waResumo, c = w.cfg; %>
+    <% const er = emailResumo, ep = er.padroes, ec = er.config; %>
+
+    <!-- =============================== WHATSAPP =============================== -->
+    <section class="aba-painel" id="aba-whatsapp">
+      <% if (waOk) { %><div class="alert ok-box"><%= waOk %></div><% } %>
+      <% if (waErro) { %><div class="alert"><%= waErro %></div><% } %>
+      <% if (saved && !waOk) { %><div class="alert ok-box">Salvo com sucesso.</div><% } %>
+
+      <main class="card" id="protecao">
+        <h3 style="margin-top:0">Fila de envio do WhatsApp</h3>
+        <% if (w.aviso) { %><div class="alert"><%= w.aviso %></div><% } %>
+        <div class="stats-row">
+          <div class="stat-box"><span class="stat-label">Situação</span><span class="stat-value" style="font-size:16px"><%= c.pausado ? '⏸ Pausado' : (w.pendentes ? '▶ Enviando' : 'Livre') %></span></div>
+          <div class="stat-box"><span class="stat-label">Na fila</span><span class="stat-value"><%= w.pendentes %></span></div>
+          <div class="stat-box"><span class="stat-label">Última hora</span><span class="stat-value"><%= w.enviadosUltimaHora %> / <%= c.limitePorHora %></span></div>
+          <div class="stat-box"><span class="stat-label">Hoje</span><span class="stat-value"><%= w.enviadosHoje %> / <%= c.limiteDiario %></span></div>
+          <div class="stat-box"><span class="stat-label">Fila termina em</span><span class="stat-value" style="font-size:16px"><%= !w.pendentes ? '—' : (w.dias > 1 ? w.dias + ' dias' : (w.duracaoMin >= 60 ? Math.round(w.duracaoMin / 6) / 10 + ' h' : w.duracaoMin + ' min')) %></span></div>
+        </div>
+        <% if (w.pendentes && !c.pausado && w.proximoEnvioEm) { %><p class="hint">Próximo envio: <%= fmtDisplay(w.proximoEnvioEm) %>.</p><% } %>
+        <div class="btn-row" style="flex-wrap:wrap">
+          <% if (c.pausado) { %>
+            <form action="/api/admin/whatsapp-envio/retomar" method="POST" style="flex:1"><button type="submit">Retomar envios</button></form>
+          <% } else { %>
+            <form action="/api/admin/whatsapp-envio/pausar" method="POST" style="flex:1"><button type="submit" class="btn-secondary">Pausar envios</button></form>
+          <% } %>
+          <% if (w.falhas) { %><form action="/api/admin/whatsapp-envio/reenviar-falhas" method="POST" style="flex:1"><button type="submit" class="btn-secondary">Reenviar <%= w.falhas %> falha(s)</button></form><% } %>
+          <% if (w.pendentes) { %><form action="/api/admin/whatsapp-envio/cancelar" method="POST" style="flex:1" onsubmit="return confirm('Cancelar todas as mensagens que ainda estão na fila?')"><button type="submit" class="btn-danger">Cancelar fila</button></form><% } %>
+        </div>
+        <% if (w.lotes.length) { %>
+          <div class="table-wrap" style="margin-top:16px"><table>
+            <thead><tr><th>Envio</th><th>Criado</th><th>Enviados</th><th>Na fila</th><th>Falhas</th></tr></thead>
+            <tbody>
+              <% w.lotes.forEach(function(l) { %>
+                <tr title="<%= l.versoes.join('\n\n---\n\n') %>"><td><%= l.titulo %> <span class="hint">(<%= l.versoes.length %> versões)</span></td><td><%= fmtDisplay(l.criadoEm) %></td><td><%= l.enviados %></td><td><%= l.pendentes %></td><td><%= l.falhas %></td></tr>
+              <% }) %>
+            </tbody>
+          </table></div>
+        <% } %>
+      </main>
+
+      <main class="card">
+        <h3 style="margin-top:0">Nova campanha de WhatsApp</h3>
+        <p class="hint" style="margin-top:0">Vai <strong>só pelo WhatsApp</strong> (o e-mail tem a aba própria) e entra na fila protegida acima, respeitando as travas de segurança.</p>
+        <form action="/api/admin/campanhas" method="POST" class="form campanha-form" data-box="filtro-wa">
+          <div class="passo">Passo 1 · Público</div>
+          <%- include('partials/filtro_publico', { id: 'filtro-wa', canal: 'whatsapp', previa: '/api/admin/campanhas/previa', marcadas: ['pagos', 'gratuitos', 'participantes'], pi: publicoInfo }) %>
+
+          <div class="passo">Passo 2 · Mensagem</div>
+          <label>
+            <span>Use {nome} para o primeiro nome e {link} para o link do site. Versões diferentes são criadas automaticamente; para revisar antes, clique em <em>Gerar versões</em> (ficam separadas por <code>|||</code>).</span>
+            <textarea name="mensagem" rows="4" required class="wa-msg"></textarea>
+          </label>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <label style="flex:1 1 220px">Enviar um teste para o meu WhatsApp<input name="numeroTeste" inputmode="tel" placeholder="DDD + número, ex.: 21999998888" /></label>
+            <button type="submit" formaction="/api/admin/whatsapp-envio/teste" formnovalidate class="btn-secondary" style="width:auto;margin:0" data-teste="1">Enviar teste</button>
+          </div>
+
+          <div class="passo">Passo 3 · Quando</div>
+          <label class="radio-row"><input type="radio" name="quando" value="agora" checked /> Começar agora (dentro da janela das <%= c.janelaInicio %>h às <%= c.janelaFim %>h)</label>
+          <label class="radio-row"><input type="radio" name="quando" value="agendar" /> Agendar para:</label>
+          <input type="datetime-local" name="sendAt" />
+
+          <button type="submit" style="margin-top:16px">Enviar campanha de WhatsApp</button>
+        </form>
+      </main>
+
+      <main class="card">
+        <h3 style="margin-top:0">Campanhas de WhatsApp</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Mensagem</th><th>Público</th><th>Quando</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <% campaigns.slice().reverse().slice(0, 30).forEach(function(cp) { %>
+                <tr>
+                  <td style="white-space:normal;max-width:260px"><%= cp.mensagem.split('|||')[0].slice(0, 160) %></td>
+                  <td style="white-space:normal;max-width:260px"><%= cp.filtros ? publicoInfo.descrever(cp.filtros) : (({ ingressos: 'Ingresso (evento atual)', musica: 'Música', todos: 'Todos (evento atual)' })[cp.audiencia] || 'Ingresso') %><%= cp.canal === 'whatsapp' ? '' : ' (WhatsApp + e-mail)' %></td>
+                  <td><%= cp.sendAtLocal.replace('T', ' ') %></td>
+                  <td><%= cp.sent ? 'Na fila / enviada' : 'Agendada' %></td>
+                  <td>
+                    <% if (!cp.sent) { %>
+                      <form action="/api/admin/campanhas/<%= cp.id %>/excluir" method="POST" onsubmit="return confirm('Cancelar esta campanha?')">
+                        <button type="submit" class="btn-secondary btn-sm">Cancelar</button>
+                      </form>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }) %>
+              <% if (campaigns.length === 0) { %><tr><td colspan="5" style="text-align:center">Nenhuma campanha ainda.</td></tr><% } %>
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <main class="card">
+        <h3 style="margin-top:0">🔒 Travas de segurança do WhatsApp</h3>
+        <ul class="trava-lista">
+          <li>Uma mensagem a cada <strong><%= c.intervaloSeg %> s</strong> (±<%= c.variacaoPct %>% aleatório), só das <strong><%= c.janelaInicio %>h às <%= c.janelaFim %>h</strong>.</li>
+          <li>No máximo <strong><%= c.limitePorHora %> por hora</strong> e <strong><%= c.limiteDiario %> por dia</strong>.</li>
+          <li><%= c.pausaACada ? `Pausa de ~${c.pausaMin} min a cada ${c.pausaACada} mensagens.` : 'Sem pausas longas.' %></li>
+          <li>A fila pausa sozinha depois de <strong><%= c.maxFalhas %> falhas seguidas</strong>.</li>
+          <li><%= c.freqDias ? `Quem recebeu uma campanha não recebe outra por ${c.freqDias} dias.` : 'Sem intervalo mínimo entre campanhas para a mesma pessoa.' %></li>
+          <li><%= c.versoes %> versões diferentes do texto<%= c.iaAtiva ? ' (IA)' : '' %>, nunca a mesma duas vezes seguidas; quem respondeu SAIR nunca recebe.</li>
+        </ul>
+        <p class="hint">Nesse ritmo saem cerca de <strong><%= w.porHora %> por hora</strong> e <strong><%= w.porDia %> por dia</strong>.</p>
+        <form action="/api/admin/whatsapp-envio/config" method="POST" class="form">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+            <label>Intervalo entre mensagens (s)<input type="number" name="intervaloSeg" min="30" max="3600" value="<%= c.intervaloSeg %>" /></label>
+            <label>Variação aleatória (%)<input type="number" name="variacaoPct" min="0" max="60" value="<%= c.variacaoPct %>" /></label>
+            <label>Enviar a partir de (hora)<input type="number" name="janelaInicio" min="0" max="23" value="<%= c.janelaInicio %>" /></label>
+            <label>Enviar até (hora)<input type="number" name="janelaFim" min="0" max="24" value="<%= c.janelaFim %>" /></label>
+            <label>Máximo por hora<input type="number" name="limitePorHora" min="1" max="120" value="<%= c.limitePorHora %>" /></label>
+            <label>Máximo por dia<input type="number" name="limiteDiario" min="1" max="2000" value="<%= c.limiteDiario %>" /></label>
+            <label>Pausa longa a cada (mensagens, 0 = sem)<input type="number" name="pausaACada" min="0" max="500" value="<%= c.pausaACada %>" /></label>
+            <label>Duração da pausa longa (min)<input type="number" name="pausaMin" min="1" max="180" value="<%= c.pausaMin %>" /></label>
+            <label>Pausar após falhas seguidas<input type="number" name="maxFalhas" min="1" max="50" value="<%= c.maxFalhas %>" /></label>
+            <label>Dias entre campanhas p/ mesma pessoa (0 = sem)<input type="number" name="freqDias" min="0" max="90" value="<%= c.freqDias %>" /></label>
+            <label>Versões diferentes de cada mensagem<input type="number" name="versoes" min="1" max="10" value="<%= c.versoes %>" /></label>
+          </div>
+          <label class="radio-row"><input type="checkbox" name="iaAtiva" <%= c.iaAtiva ? 'checked' : '' %> /> Criar as versões com IA (se a IA falhar, o texto é reescrito automaticamente)</label>
+          <p class="hint" style="margin:0">Recomendado: 120 s ou mais, até 25 por hora, 150 por dia, pausa de 10 min a cada 15 e 5 versões. Diminuir intervalos ou aumentar limites aumenta o risco de bloqueio do número.</p>
+          <button type="submit">Salvar travas</button>
+        </form>
+      </main>
+    </section>
+
+    <!-- =============================== E-MAIL =============================== -->
+    <section class="aba-painel" id="aba-email">
+      <% if (emailOk) { %><div class="alert ok-box"><%= emailOk %></div><% } %>
+      <% if (emailErro) { %><div class="alert"><%= emailErro %></div><% } %>
+
+      <main class="card" id="email">
+        <h3 style="margin-top:0">Envios de e-mail</h3>
+        <div class="stats-row">
+          <div class="stat-box"><span class="stat-label">Contatos com e-mail</span><span class="stat-value"><%= er.total %></span></div>
+          <div class="stat-box"><span class="stat-label">Última hora</span><span class="stat-value"><%= er.enviadosUltimaHora %> / <%= ec.limitePorHora %></span></div>
+          <div class="stat-box"><span class="stat-label">Hoje</span><span class="stat-value"><%= er.enviadosHoje %> / <%= ec.limiteDiario %></span></div>
+          <div class="stat-box"><span class="stat-label">Pediram para sair</span><span class="stat-value"><%= er.optout %></span></div>
+        </div>
+        <% if (!er.envios.length) { %><p class="hint">Nenhuma campanha de e-mail ainda.</p><% } %>
+        <% er.envios.forEach(function(e) { %>
+          <div class="envio-box">
+            <strong><%= e.conteudo.assunto %></strong> — <%= ({ agendado: '🕒 agendada', enviando: '▶ enviando', pausado: '⏸ pausada', concluido: '✔ concluída', cancelado: 'cancelada' })[e.status] || e.status %>
+            <% if (e.status !== 'agendado') { %> · <%= e.enviados %> de <%= e.total %> enviados<%= e.falhas ? ' · ' + e.falhas + ' falhas' : '' %><%= e.pendentes ? ' · ' + e.pendentes + ' na fila' : '' %><% } %>
+            <div class="hint">Público: <%= e.publicoDescricao %><%= e.recentes ? ` · ${e.recentes} fora por terem recebido outra campanha há pouco` : '' %></div>
+            <div class="hint"><%= e.status === 'agendado' ? 'Agendada para ' + fmtDisplay(e.agendadoPara) : 'Criada em ' + fmtDisplay(e.criadoEm) %></div>
+            <% if (e.aviso) { %><div class="hint" style="color:#fca5a5"><%= e.aviso %></div><% } %>
+            <% e.ultimasFalhas.forEach(function(f) { %><div class="hint" style="color:#fca5a5"><%= f.email %>: <%= f.erro %></div><% }) %>
+            <div class="btn-row">
+              <% if (e.status === 'enviando') { %><form action="/api/admin/email-campanha/<%= e.id %>/pausar" method="POST"><button class="btn-secondary btn-sm">Pausar</button></form><% } %>
+              <% if (e.status === 'pausado') { %><form action="/api/admin/email-campanha/<%= e.id %>/retomar" method="POST"><button class="btn-sm">Retomar</button></form><% } %>
+              <% if (['enviando', 'pausado', 'agendado'].includes(e.status)) { %><form action="/api/admin/email-campanha/<%= e.id %>/cancelar" method="POST" onsubmit="return confirm('Cancelar o restante desta campanha?')"><button class="btn-danger btn-sm">Cancelar</button></form><% } %>
+            </div>
+          </div>
+        <% }) %>
+      </main>
+
+      <main class="card">
+        <h3 style="margin-top:0">Nova campanha de e-mail (com o flyer)</h3>
+        <p class="hint" style="margin-top:0">Um e-mail com flyer, data, local e botão de compra. Cada e-mail tem o link "Não quero mais receber".</p>
+        <form method="POST" action="/api/admin/email-campanha" class="form campanha-form" id="email-form" data-box="filtro-email">
+          <div class="passo">Passo 1 · Público</div>
+          <%- include('partials/filtro_publico', { id: 'filtro-email', canal: 'email', previa: '/api/admin/email-campanha/previa-publico', marcadas: Object.keys(publicoInfo.fontes), pi: publicoInfo }) %>
+
+          <div class="passo">Passo 2 · Conteúdo</div>
+          <label>Assunto<input name="assunto" value="<%= ep.assunto %>" maxlength="150" /></label>
+          <label>Título (aparece grande, embaixo do flyer)<input name="titulo" value="<%= ep.titulo %>" maxlength="100" /></label>
+          <label>Texto (use {{nome}} para o primeiro nome; deixe uma linha em branco entre parágrafos)
+            <textarea name="texto" rows="7" style="background:#1a1a1a;border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:12px 14px;color:var(--text);font-size:14px;font-family:inherit"><%= ep.texto %></textarea>
+          </label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+            <label>Link da imagem do flyer<input name="flyerUrl" value="<%= ep.flyerUrl %>" /></label>
+            <label>Texto do botão<input name="botaoTexto" value="<%= ep.botaoTexto %>" maxlength="40" /></label>
+            <label>Link do botão<input name="botaoUrl" value="<%= ep.botaoUrl %>" /></label>
+          </div>
+          <div class="btn-row" style="flex-wrap:wrap">
+            <button type="submit" formaction="/admin/email-campanha/previa" formtarget="_blank" class="btn-secondary" data-teste="1">Ver como fica</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <label style="flex:1 1 220px">Enviar um teste para<input type="email" name="emailTeste" placeholder="seu@email.com" /></label>
+            <button type="submit" formaction="/api/admin/email-campanha/teste" class="btn-secondary" style="width:auto;margin:0" data-teste="1">Enviar teste</button>
+          </div>
+
+          <div class="passo">Passo 3 · Quando</div>
+          <label class="radio-row"><input type="radio" name="quando" value="agora" checked /> Começar agora</label>
+          <label class="radio-row"><input type="radio" name="quando" value="agendar" /> Agendar para:</label>
+          <input type="datetime-local" name="sendAt" />
+
+          <button type="submit" style="margin-top:16px">Enviar campanha de e-mail</button>
+        </form>
+      </main>
+
+      <main class="card">
+        <h3 style="margin-top:0">🔒 Travas de segurança do e-mail</h3>
+        <ul class="trava-lista">
+          <li>Um e-mail a cada ~<strong><%= ec.intervaloSeg %> s</strong> (±20% aleatório), só das <strong><%= ec.janelaInicio %>h às <%= ec.janelaFim %>h</strong>.</li>
+          <li>No máximo <strong><%= ec.limitePorHora %> por hora</strong> e <strong><%= ec.limiteDiario %> por dia</strong>.</li>
+          <li><%= ec.pausaACada ? `Pausa de ~${ec.pausaMin} min a cada ${ec.pausaACada} e-mails.` : 'Sem pausas longas.' %></li>
+          <li>A campanha pausa sozinha depois de <strong><%= ec.maxFalhas %> falhas seguidas</strong>.</li>
+          <li><%= ec.freqDias ? `Quem recebeu uma campanha de e-mail não recebe outra por ${ec.freqDias} dias.` : 'Sem intervalo mínimo entre campanhas.' %></li>
+        </ul>
+        <p class="hint">Nesse ritmo saem cerca de <strong><%= er.porHora %> por hora</strong> e <strong><%= er.porDia %> por dia</strong>.</p>
+        <form method="POST" action="/api/admin/email-campanha/config" class="form">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+            <label>Intervalo entre e-mails (s)<input type="number" name="intervaloSeg" min="5" max="600" value="<%= ec.intervaloSeg %>" /></label>
+            <label>Enviar a partir de (hora)<input type="number" name="janelaInicio" min="0" max="23" value="<%= ec.janelaInicio %>" /></label>
+            <label>Enviar até (hora)<input type="number" name="janelaFim" min="0" max="24" value="<%= ec.janelaFim %>" /></label>
+            <label>Máximo por hora<input type="number" name="limitePorHora" min="1" max="1000" value="<%= ec.limitePorHora %>" /></label>
+            <label>Máximo por dia<input type="number" name="limiteDiario" min="1" max="5000" value="<%= ec.limiteDiario %>" /></label>
+            <label>Pausa longa a cada (e-mails, 0 = sem)<input type="number" name="pausaACada" min="0" max="2000" value="<%= ec.pausaACada %>" /></label>
+            <label>Duração da pausa longa (min)<input type="number" name="pausaMin" min="1" max="180" value="<%= ec.pausaMin %>" /></label>
+            <label>Pausar após falhas seguidas<input type="number" name="maxFalhas" min="1" max="50" value="<%= ec.maxFalhas %>" /></label>
+            <label>Dias entre campanhas p/ mesma pessoa (0 = sem)<input type="number" name="freqDias" min="0" max="90" value="<%= ec.freqDias %>" /></label>
+          </div>
+          <p class="hint" style="margin:0">Gmail comum: até ~500 por dia. Google Workspace: até ~2.000.</p>
+          <button type="submit">Salvar travas</button>
+        </form>
+      </main>
+    </section>
+
+    <!-- =============================== LEMBRETES =============================== -->
+    <section class="aba-painel" id="aba-lembretes">
+      <main class="card">
+        <% if (saved) { %><div class="alert ok-box">Salvo com sucesso.</div><% } %>
+        <p class="hint" style="margin-top:0">Mensagens automáticas (WhatsApp + e-mail). As de WhatsApp passam pela mesma fila e travas da aba WhatsApp.</p>
       <h3>Data e hora do evento</h3>
       <p class="hint" style="margin-top:0">Usada para calcular quando disparar os lembretes automaticos abaixo.</p>
       <form action="/api/admin/mensagens" method="POST" class="form" id="mensagens-form">
@@ -110,195 +361,81 @@
 
         <button type="submit">Salvar</button>
       </form>
-    </main>
-
-    <main class="card" id="email">
-      <% const er = emailResumo, ep = er.padroes; %>
-      <h3 style="margin-top:0">Campanha por e-mail (com o flyer)</h3>
-      <p class="hint" style="margin-top:0">Um e-mail bonito, com o flyer do evento, data, local e botão de compra, para <strong>todos os <%= er.total %> contatos</strong> com e-mail do site: compradores e acompanhantes, inscrições gratuitas, música, sorteio, pesquisa, convites e afiliados. Repetidos contam uma vez só<%= er.optout ? `, e ${er.optout} pessoa(s) que pediram para sair ficam de fora` : '' %>. Sai um e-mail a cada ~<%= er.config.intervaloSeg %> s, até <%= er.config.limiteDiario %> por dia, e cada e-mail tem o link "Não quero mais receber".</p>
-      <% if (emailOk) { %><div class="alert" style="background:rgba(34,197,94,0.15);border-color:#22c55e;color:#86efac"><%= emailOk %></div><% } %>
-      <% if (emailErro) { %><div class="alert"><%= emailErro %></div><% } %>
-
-      <% er.envios.forEach(function(e) { %>
-        <div class="template-box" style="background:#1a1a1a;border:1px solid var(--card-border);border-radius:6px;padding:12px 14px">
-          <strong><%= e.conteudo.assunto %></strong> — <%= e.status %> · <%= e.enviados %> de <%= e.total %> enviados<%= e.falhas ? ' · ' + e.falhas + ' falhas' : '' %><%= e.pendentes ? ' · ' + e.pendentes + ' na fila' : '' %>
-          <div class="hint">Criada em <%= fmtDisplay(e.criadoEm) %></div>
-          <% if (e.aviso) { %><div class="hint" style="color:#fca5a5"><%= e.aviso %></div><% } %>
-          <% e.ultimasFalhas.forEach(function(f) { %><div class="hint" style="color:#fca5a5"><%= f.email %>: <%= f.erro %></div><% }) %>
-          <div class="btn-row">
-            <% if (e.status === 'enviando') { %><form action="/api/admin/email-campanha/<%= e.id %>/pausar" method="POST"><button class="btn-secondary" style="width:auto;padding:6px 12px;font-size:12px">Pausar</button></form><% } %>
-            <% if (e.status === 'pausado') { %><form action="/api/admin/email-campanha/<%= e.id %>/retomar" method="POST"><button style="width:auto;padding:6px 12px;font-size:12px">Retomar</button></form><% } %>
-            <% if (['enviando', 'pausado'].includes(e.status)) { %><form action="/api/admin/email-campanha/<%= e.id %>/cancelar" method="POST" onsubmit="return confirm('Cancelar o restante desta campanha?')"><button class="btn-danger" style="width:auto;padding:6px 12px;font-size:12px">Cancelar</button></form><% } %>
-          </div>
-        </div>
-      <% }) %>
-
-      <form method="POST" action="/api/admin/email-campanha" class="form" id="email-form">
-        <label>Assunto<input name="assunto" value="<%= ep.assunto %>" maxlength="150" /></label>
-        <label>Título (aparece grande, embaixo do flyer)<input name="titulo" value="<%= ep.titulo %>" maxlength="100" /></label>
-        <label>Texto (use {{nome}} para o primeiro nome; deixe uma linha em branco entre parágrafos)
-          <textarea name="texto" rows="7" style="background:#1a1a1a;border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:12px 14px;color:var(--text);font-size:14px;font-family:inherit"><%= ep.texto %></textarea>
-        </label>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-          <label>Link da imagem do flyer<input name="flyerUrl" value="<%= ep.flyerUrl %>" /></label>
-          <label>Texto do botão<input name="botaoTexto" value="<%= ep.botaoTexto %>" maxlength="40" /></label>
-          <label>Link do botão<input name="botaoUrl" value="<%= ep.botaoUrl %>" /></label>
-        </div>
-        <div class="btn-row" style="flex-wrap:wrap">
-          <button type="submit" formaction="/admin/email-campanha/previa" formtarget="_blank" class="btn-secondary">Ver como fica</button>
-        </div>
-        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
-          <label style="flex:1 1 220px">Enviar um teste para<input type="email" name="emailTeste" placeholder="seu@email.com" /></label>
-          <button type="submit" formaction="/api/admin/email-campanha/teste" class="btn-secondary" style="width:auto;margin:0">Enviar teste</button>
-        </div>
-        <button type="submit" onclick="return confirm('Enviar este e-mail para todos os <%= er.total %> contatos?')">Enviar para todos (<%= er.total %>)</button>
-      </form>
-
-      <form method="POST" action="/api/admin/email-campanha/config" class="form" style="margin-top:16px">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
-          <label>Intervalo entre e-mails (segundos)<input type="number" name="intervaloSeg" min="3" max="600" value="<%= er.config.intervaloSeg %>" /></label>
-          <label>Limite de e-mails por dia<input type="number" name="limiteDiario" min="1" max="5000" value="<%= er.config.limiteDiario %>" /></label>
-        </div>
-        <p class="hint" style="margin:0">Gmail comum: até ~500 por dia. Google Workspace: até ~2.000.</p>
-        <button type="submit" class="btn-secondary">Salvar ajustes do e-mail</button>
-      </form>
-    </main>
-
-    <main class="card" id="protecao">
-      <% const w = waResumo, c = w.cfg; %>
-      <h3 style="margin-top:0">Proteção do WhatsApp (envios em massa)</h3>
-      <p class="hint" style="margin-top:0">Lembretes e campanhas não saem todos de uma vez: entram numa fila que manda <strong>uma mensagem a cada <%= Math.round(c.intervaloSeg / 60 * 10) / 10 %> min</strong> (com variação aleatória de ±<%= c.variacaoPct %>%), só das <%= c.janelaInicio %>h às <%= c.janelaFim %>h e até <%= c.limiteDiario %> por dia. Cada pessoa recebe uma <strong>versão diferente</strong> do texto (<%= c.versoes %> versões<%= c.iaAtiva ? ', criadas pela IA' : '' %>), nunca a mesma duas vezes seguidas, e quem respondeu SAIR não recebe. Quem não tem WhatsApp recebe o e-mail na hora.</p>
-
-      <div class="stats-row">
-        <div class="stat-box"><span class="stat-label">Na fila</span><span class="stat-value"><%= w.pendentes %></span></div>
-        <div class="stat-box"><span class="stat-label">Enviados hoje</span><span class="stat-value"><%= w.enviadosHoje %> / <%= c.limiteDiario %></span></div>
-        <div class="stat-box"><span class="stat-label">Situação</span><span class="stat-value" style="font-size:16px"><%= c.pausado ? 'Pausado' : (w.pendentes ? 'Enviando' : 'Livre') %></span></div>
-        <div class="stat-box"><span class="stat-label">Fila termina em</span><span class="stat-value" style="font-size:16px"><%= !w.pendentes ? '—' : (w.dias > 1 ? w.dias + ' dias' : (w.duracaoMin >= 60 ? Math.round(w.duracaoMin / 6) / 10 + ' h' : w.duracaoMin + ' min')) %></span></div>
-      </div>
-      <% if (w.pendentes && !c.pausado && w.proximoEnvioEm) { %><p class="hint">Próximo envio: <%= fmtDisplay(w.proximoEnvioEm) %>.</p><% } %>
-      <p class="hint">Com esse ritmo cabem cerca de <strong><%= w.porDia %> mensagens por dia</strong>. Para listas grandes o envio se estende por mais de um dia — por isso o lembrete de "1 hora antes" só chega a todos se a lista for pequena.</p>
-
-      <div class="btn-row" style="flex-wrap:wrap">
-        <% if (c.pausado) { %>
-          <form action="/api/admin/whatsapp-envio/retomar" method="POST" style="flex:1"><button type="submit">Retomar envios</button></form>
-        <% } else { %>
-          <form action="/api/admin/whatsapp-envio/pausar" method="POST" style="flex:1"><button type="submit" class="btn-secondary">Pausar envios</button></form>
-        <% } %>
-        <% if (w.falhas) { %><form action="/api/admin/whatsapp-envio/reenviar-falhas" method="POST" style="flex:1"><button type="submit" class="btn-secondary">Reenviar <%= w.falhas %> falha(s)</button></form><% } %>
-        <% if (w.pendentes) { %><form action="/api/admin/whatsapp-envio/cancelar" method="POST" style="flex:1" onsubmit="return confirm('Cancelar todas as mensagens que ainda estão na fila?')"><button type="submit" class="btn-danger">Cancelar fila</button></form><% } %>
-      </div>
-
-      <% if (w.lotes.length) { %>
-        <div class="table-wrap" style="margin-top:16px"><table>
-          <thead><tr><th>Envio</th><th>Criado</th><th>Enviados</th><th>Na fila</th><th>Falhas</th></tr></thead>
-          <tbody>
-            <% w.lotes.forEach(function(l) { %>
-              <tr title="<%= l.versoes.join('\n\n---\n\n') %>"><td><%= l.titulo %> <span class="hint">(<%= l.versoes.length %> versões)</span></td><td><%= fmtDisplay(l.criadoEm) %></td><td><%= l.enviados %></td><td><%= l.pendentes %></td><td><%= l.falhas %></td></tr>
-            <% }) %>
-          </tbody>
-        </table></div>
-      <% } %>
-
-      <form action="/api/admin/whatsapp-envio/config" method="POST" class="form" style="margin-top:20px">
-        <h3 style="margin:0">Ajustes</h3>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
-          <label>Intervalo entre mensagens (segundos)<input type="number" name="intervaloSeg" min="30" max="3600" value="<%= c.intervaloSeg %>" /></label>
-          <label>Variação aleatória do intervalo (%)<input type="number" name="variacaoPct" min="0" max="60" value="<%= c.variacaoPct %>" /></label>
-          <label>Enviar a partir de (hora)<input type="number" name="janelaInicio" min="0" max="23" value="<%= c.janelaInicio %>" /></label>
-          <label>Enviar até (hora)<input type="number" name="janelaFim" min="0" max="24" value="<%= c.janelaFim %>" /></label>
-          <label>Limite de mensagens por dia<input type="number" name="limiteDiario" min="1" max="2000" value="<%= c.limiteDiario %>" /></label>
-          <label>Versões diferentes de cada mensagem<input type="number" name="versoes" min="1" max="10" value="<%= c.versoes %>" /></label>
-        </div>
-        <label class="radio-row"><input type="checkbox" name="iaAtiva" <%= c.iaAtiva ? 'checked' : '' %> /> Criar as versões com IA (se a IA falhar, o texto é reescrito automaticamente)</label>
-        <p class="hint" style="margin:0">Recomendado: no mínimo 120 s, até 150 por dia e 5 versões. Diminuir o intervalo ou aumentar o limite aumenta o risco de bloqueio.</p>
-        <button type="submit">Salvar ajustes</button>
-      </form>
-    </main>
-
-    <main class="card">
-      <h3>Campanhas agendadas</h3>
-      <p class="hint" style="margin-top:0">Crie uma mensagem avulsa (WhatsApp + e-mail) com data/hora livre para disparar para o público escolhido. Use {{nome}} na mensagem (e {{link}} se escolher o público de música). O envio pelo WhatsApp segue a Proteção do WhatsApp acima: versões diferentes são criadas automaticamente (ou escreva as suas separadas por <code>|||</code>, ou use o botão Gerar versões). Útil para datas comemorativas (Dia dos Namorados, Natal, etc.) incentivando quem já comprou uma música a criar outra.</p>
-
-      <form action="/api/admin/campanhas" method="POST" class="form">
-        <label>
-          Mensagem
-          <textarea name="mensagem" rows="3" required></textarea>
-        </label>
-        <div class="template-box" id="publico-box" style="margin:0">
-          <strong>Quem recebe</strong>
-          <p class="hint" style="margin:4px 0 8px">De onde vieram:</p>
-          <% Object.entries(publicoInfo.fontes).forEach(function([k, l]) { %>
-            <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="fontes" value="<%= k %>" <%= ['pagos', 'gratuitos', 'participantes'].includes(k) ? 'checked' : '' %> /> <%= l %></label>
-          <% }) %>
-          <p class="hint" style="margin:12px 0 8px">De quais eventos (vale para ingresso, cortesia, acompanhante e compra não paga). Nenhum marcado = todos os eventos.</p>
-          <% publicoInfo.eventos.forEach(function(ev) { %>
-            <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="eventos" value="<%= ev.id %>" /> <%= ev.name %> <span class="hint">(<%= ev.dateLabel %> · <%= ev.pedidos %> pedidos)</span></label>
-          <% }) %>
-          <p class="hint" style="margin:12px 0 8px">Não enviar para quem já tem ingresso de:</p>
-          <% publicoInfo.eventos.forEach(function(ev) { %>
-            <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="excluirEventos" value="<%= ev.id %>" <%= ev.atual ? 'checked' : '' %> /> <%= ev.name %></label>
-          <% }) %>
-          <div class="hint" id="publico-previa" style="margin-top:10px;color:var(--accent)">Calculando…</div>
-        </div>
-        <label>
-          Enviar em (horario de Brasilia)
-          <input type="datetime-local" name="sendAt" required />
-        </label>
-        <button type="submit">Agendar campanha</button>
-      </form>
-
-      <div class="table-wrap" style="margin-top:20px">
-        <table>
-          <thead>
-            <tr><th>Mensagem</th><th>Público</th><th>Enviar em</th><th>Status</th><th></th></tr>
-          </thead>
-          <tbody>
-            <% campaigns.forEach(function(c) { %>
-              <tr>
-                <td><%= c.mensagem %></td>
-                <td style="white-space:normal;max-width:260px"><%= c.filtros ? publicoInfo.descrever(c.filtros) : (({ ingressos: 'Ingresso (evento atual)', musica: 'Música', todos: 'Todos (evento atual)' })[c.audiencia] || 'Ingresso') %></td>
-                <td><%= c.sendAtLocal.replace('T', ' ') %></td>
-                <td><%= c.sent ? 'Enviada' : 'Pendente' %></td>
-                <td>
-                  <% if (!c.sent) { %>
-                    <form action="/api/admin/campanhas/<%= c.id %>/excluir" method="POST" onsubmit="return confirm('Cancelar esta campanha?')">
-                      <button type="submit" class="btn-secondary" style="margin-top:0; width:auto; padding:6px 12px; font-size:12px">Cancelar</button>
-                    </form>
-                  <% } %>
-                </td>
-              </tr>
-            <% }) %>
-            <% if (campaigns.length === 0) { %>
-              <tr><td colspan="5" style="text-align:center">Nenhuma campanha agendada.</td></tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    </main>
+      </main>
+    </section>
   </div>
   <script>
+    // ---- abas (#whatsapp, #email, #lembretes; #protecao = whatsapp) ----
     (function () {
-      var box = document.getElementById('publico-box');
-      if (!box) return;
-      var out = document.getElementById('publico-previa'), t;
+      var abas = document.querySelectorAll('.aba');
+      function abrir(nome, push) {
+        if (!document.getElementById('aba-' + nome)) nome = 'whatsapp';
+        abas.forEach(function (a) { a.classList.toggle('ativa', a.dataset.aba === nome); });
+        document.querySelectorAll('.aba-painel').forEach(function (p) { p.classList.toggle('ativa', p.id === 'aba-' + nome); });
+        if (push) history.replaceState(null, '', location.pathname + location.search + '#' + nome);
+      }
+      abas.forEach(function (a) { a.addEventListener('click', function () { abrir(a.dataset.aba, true); }); });
+      var h = location.hash.replace('#', '');
+      abrir(({ protecao: 'whatsapp', 'mensagens-form': 'lembretes' })[h] || h || 'whatsapp', false);
+    })();
+
+    // ---- prévia do público de cada bloco de filtros ----
+    var PREVIA = {};
+    document.querySelectorAll('.publico-box').forEach(function (box) {
+      var out = box.querySelector('.publico-previa'), t;
       function atualizar() {
         clearTimeout(t);
+        out.textContent = 'Calculando…';
         t = setTimeout(async function () {
           var fd = new URLSearchParams();
-          box.querySelectorAll('input:checked').forEach(function (i) { fd.append(i.name, i.value); });
+          box.querySelectorAll('input').forEach(function (i) {
+            if ((i.type === 'checkbox' && i.checked) || ((i.type === 'date' || i.type === 'hidden') && i.value)) fd.append(i.name, i.value);
+          });
           try {
-            var r = await (await fetch('/api/admin/campanhas/previa', { method: 'POST', body: fd })).json();
-            var dias = Math.ceil(r.comWhatsapp / <%= Math.max(1, waResumo.porDia) %>);
-            out.textContent = r.total + ' pessoas: ' + r.comWhatsapp + ' com WhatsApp (levam cerca de ' + dias + ' dia(s) no ritmo da Proteção do WhatsApp) e ' + r.soEmail + ' só com e-mail (recebem na hora).' + (r.exemplo.length ? ' Ex.: ' + r.exemplo.join('; ') : '');
-          } catch (e) { out.textContent = ''; }
+            var r = await (await fetch(box.dataset.previa, { method: 'POST', body: fd })).json();
+            PREVIA[box.id] = r;
+            var porDia = Math.max(1, r.porDia || 1), txt;
+            if (box.dataset.canal === 'whatsapp') {
+              var n = r.comWhatsapp - (r.recentes || 0);
+              PREVIA[box.id].enviar = n;
+              txt = '👥 ' + n + ' pessoas com WhatsApp vão receber (cerca de ' + Math.ceil(n / porDia) + ' dia(s) no ritmo das travas).';
+              if (r.recentes) txt += ' ' + r.recentes + ' ficam de fora por terem recebido outra campanha há pouco.';
+              if (r.porUf && r.porUf.length) txt += ' Por estado: ' + r.porUf.map(function (x) { return x[0] + ' ' + x[1]; }).join(', ') + '.';
+            } else {
+              PREVIA[box.id].enviar = r.total;
+              txt = '👥 ' + r.total + ' e-mails vão receber (cerca de ' + Math.ceil(r.total / porDia) + ' dia(s) no ritmo das travas).';
+              if (r.recentes) txt += ' ' + r.recentes + ' ficam de fora por terem recebido outra campanha há pouco.';
+            }
+            if (r.exemplo && r.exemplo.length) txt += ' Ex.: ' + r.exemplo.join('; ');
+            out.textContent = txt;
+          } catch (e) { out.textContent = 'Não foi possível calcular o público.'; }
         }, 300);
       }
       box.addEventListener('change', atualizar);
       atualizar();
-    })();
-    // "Gerar versões" next to each WhatsApp message box: the versions come back
-    // separated by ||| so they can be reviewed and edited before saving.
-    document.querySelectorAll('textarea[name="dias5"], textarea[name="dia1"], textarea[name="diaEvento"], textarea[name="hora1"], textarea[name="mensagem"]').forEach(function (ta) {
+    });
+
+    // ---- confirmação antes de disparar (trava contra envio acidental) ----
+    document.querySelectorAll('.campanha-form').forEach(function (form) {
+      var ultimo = null;
+      form.querySelectorAll('button[type=submit]').forEach(function (b) { b.addEventListener('click', function () { ultimo = b; }); });
+      form.addEventListener('submit', function (ev) {
+        if (ultimo && ultimo.dataset.teste) return;
+        var agendar = form.querySelector('input[name=quando][value=agendar]').checked;
+        if (agendar && !form.querySelector('input[name=sendAt]').value) { ev.preventDefault(); alert('Escolha a data e a hora do agendamento.'); return; }
+        var p = PREVIA[form.dataset.box] || {};
+        var n = p.enviar;
+        if (n === 0 && !agendar) { ev.preventDefault(); alert('Ninguém para receber com esses filtros.'); return; }
+        var msg = agendar ? 'Agendar esta campanha? O público é recalculado na hora do envio.' : 'Enviar para ' + (n == null ? '?' : n) + ' pessoas?';
+        if (!confirm(msg)) { ev.preventDefault(); return; }
+        if (!agendar && n > 100 && (prompt('São ' + n + ' pessoas. Para confirmar, digite ENVIAR') || '').trim().toUpperCase() !== 'ENVIAR') {
+          ev.preventDefault(); alert('Envio não confirmado.');
+        }
+      });
+    });
+
+    // ---- "Gerar versões" ao lado de cada caixa de mensagem de WhatsApp ----
+    document.querySelectorAll('textarea[name="dias5"], textarea[name="dia1"], textarea[name="diaEvento"], textarea[name="hora1"], textarea.wa-msg').forEach(function (ta) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn-secondary';
@@ -312,7 +449,7 @@
           if (!r.ok) throw new Error(d.error || 'Erro');
           ta.value = d.versoes.join('\n|||\n');
           ta.rows = Math.min(16, d.versoes.length * 3);
-          b.textContent = d.versoes.length + ' versões — revise e salve';
+          b.textContent = d.versoes.length + ' versões — revise antes de enviar';
         } catch (e) { b.textContent = e.message; }
         b.disabled = false;
       });

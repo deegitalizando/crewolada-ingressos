@@ -4,17 +4,20 @@ const path = require('path');
 const axios = require('axios');
 const store = require('./store');
 const { currentEvent } = require('./event');
+const publico = require('./publico');
 
 // ---------------------------------------------------------------------------
-// Campanha por e-mail (/admin/mensagens): a good-looking HTML e-mail (event
-// flyer, date/place, "buy" button) sent to EVERY contact the site knows:
-// buyers and their companions, free sign-ups, music orders, raffle entries,
-// survey answers, "levar a Crewolada" contacts and affiliates. Deduplicated by
-// e-mail, never to who unsubscribed (link at the bottom of every e-mail).
+// Campanha por e-mail (/admin/mensagens, aba E-mail): a good-looking HTML
+// e-mail (event flyer, date/place, "buy" button) sent to the audience picked
+// with the filters of src/publico.js (source, event, state, period).
+// Deduplicated by e-mail, never to who unsubscribed (link at the bottom of
+// every e-mail). Can start now or at a scheduled time.
 //
 // The e-mail itself is sent by the n8n webhook "crewolada-email-campanha"
-// (Gmail node in HTML mode), one at a time, every `intervaloSeg` and up to
-// `limiteDiario` a day, so Gmail doesn't flag the account.
+// (Gmail node in HTML mode), one at a time, with safety locks so Gmail doesn't
+// flag the account: interval with random variation, sending hours, hourly and
+// daily caps, a long break every N e-mails, auto-pause after failures in a row
+// and a minimum number of days between two campaigns to the same person.
 // ---------------------------------------------------------------------------
 
 const TICK_MS = 5000;
@@ -29,13 +32,43 @@ function getEC(db) {
   const e = db.emailCampanha || {};
   const c = e.config || {};
   return {
-    config: { intervaloSeg: int(c.intervaloSeg, 3, 600, 10), limiteDiario: int(c.limiteDiario, 1, 5000, 450) },
+    config: lerConfig(c, CFG_PADRAO),
     segredo: e.segredo || '',
     optout: Array.isArray(e.optout) ? e.optout : [],
     envios: Array.isArray(e.envios) ? e.envios : [],
     enviosDia: e.enviosDia && typeof e.enviosDia === 'object' ? e.enviosDia : {},
     proximoEnvioEm: e.proximoEnvioEm || null,
+    seq: Number(e.seq) || 0,
+    horaEnvios: Array.isArray(e.horaEnvios) ? e.horaEnvios : [], // ms of the sends of the last hour
+    ultimoEnvio: e.ultimoEnvio && typeof e.ultimoEnvio === 'object' ? e.ultimoEnvio : {}, // email -> last campaign
   };
+}
+
+const CFG_PADRAO = { intervaloSeg: 10, limiteDiario: 450, limitePorHora: 120, janelaInicio: 8, janelaFim: 22, pausaACada: 50, pausaMin: 5, maxFalhas: 5, freqDias: 3 };
+function lerConfig(c, d) {
+  return {
+    intervaloSeg: int(c.intervaloSeg, 5, 600, d.intervaloSeg),
+    limiteDiario: int(c.limiteDiario, 1, 5000, d.limiteDiario),
+    limitePorHora: int(c.limitePorHora, 1, 1000, d.limitePorHora),
+    janelaInicio: int(c.janelaInicio, 0, 23, d.janelaInicio),
+    janelaFim: int(c.janelaFim, 0, 24, d.janelaFim) % 24,
+    pausaACada: int(c.pausaACada, 0, 2000, d.pausaACada),
+    pausaMin: int(c.pausaMin, 1, 180, d.pausaMin),
+    maxFalhas: int(c.maxFalhas, 1, 50, d.maxFalhas),
+    freqDias: int(c.freqDias, 0, 90, d.freqDias),
+  };
+}
+const horaBrasilia = (d = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(d)) % 24;
+function dentroDaJanela(cfg, d = new Date()) {
+  const h = horaBrasilia(d);
+  if (cfg.janelaInicio === cfg.janelaFim) return true;
+  if (cfg.janelaInicio < cfg.janelaFim) return h >= cfg.janelaInicio && h < cfg.janelaFim;
+  return h >= cfg.janelaInicio || h < cfg.janelaFim;
+}
+function recebeuRecente(ec, email, agora = Date.now()) {
+  if (!ec.config.freqDias) return false;
+  const t = Date.parse(ec.ultimoEnvio[email] || '');
+  return Number.isFinite(t) && agora - t < ec.config.freqDias * 86400000;
 }
 
 async function mutate(fn) {
@@ -50,40 +83,20 @@ async function mutate(fn) {
 
 // ---------------------------------------------------------------- contacts
 
-function lerAfiliados() {
-  try {
-    const f = path.join(__dirname, '..', 'data', 'afiliados.json');
-    return Object.values((JSON.parse(fs.readFileSync(f, 'utf8')) || {}).afiliados || {});
-  } catch (err) {
-    return [];
-  }
-}
+const TODAS_FONTES = Object.keys(publico.FONTES);
 
-// Everyone with an e-mail, from every part of the site. Returns [{ email, nome, origem }].
-function todosContatos(db) {
-  const map = new Map();
-  const add = (email, nome, origem) => {
-    const e = String(email || '').trim().toLowerCase();
-    if (!EMAIL_RE.test(e) || e.length > 120) return;
-    const prev = map.get(e);
-    if (prev) { if (!prev.nome && nome) prev.nome = String(nome).trim(); return; }
-    map.set(e, { email: e, nome: String(nome || '').trim().slice(0, 80), origem });
-  };
-  Object.values(db.orders || {}).forEach((o) => {
-    if (o.loteName === 'Lote Teste') return;
-    add(o.buyerEmail, o.buyerName, o.status === 'paid' ? 'comprador' : 'interessado');
-  });
-  Object.values(db.tickets || {}).forEach((t) => add(t.participantEmail, t.participantName, 'participante'));
-  Object.values(db.musicaPedidos || {}).forEach((p) => add(p.email, p.nome, 'musica'));
-  const s = db.sorteio || {};
-  Object.values(s.inscritos || {}).forEach((i) => add(i.email, i.nome, 'sorteio'));
-  (s.arquivados || []).forEach((a) => Object.values((a && a.inscritos) || {}).forEach((i) => add(i.email, i.nome, 'sorteio')));
-  Object.values(db.pesquisa || {}).forEach((r) => add(r.email, r.nome, 'pesquisa'));
-  Object.values(db.contatos || {}).forEach((c) => add(c.email, c.nome, 'contato'));
-  lerAfiliados().forEach((a) => add(a.email, a.nome, 'afiliado'));
+// The audience of an e-mail campaign: everyone matching the filters who has an
+// e-mail and didn't unsubscribe. Returns [{ email, nome, origem }].
+function contatosFiltrados(db, filtrosRaw) {
+  const filtros = { ...publico.normalizarFiltros(filtrosRaw, { fontesPadrao: TODAS_FONTES }), canal: 'email' };
   const optout = new Set(getEC(db).optout);
-  return [...map.values()].filter((c) => !optout.has(c.email));
+  const vistos = new Set();
+  return publico.montarPublico(db, filtros)
+    .filter((p) => p.email && !optout.has(p.email) && !vistos.has(p.email) && vistos.add(p.email))
+    .map((p) => ({ email: p.email, nome: p.nome, origem: p.origens[0] || '' }));
 }
+// Everyone with an e-mail, from every part of the site.
+const todosContatos = (db) => contatosFiltrados(db, { fontes: TODAS_FONTES });
 
 // ---------------------------------------------------------------- e-mail
 
@@ -162,31 +175,63 @@ async function enviarEmail(conteudo, { email, nome }, segredo) {
 let nextWakeAt = 0;
 let running = false;
 
+// Builds the queue of a campaign when it starts (a scheduled one gets the
+// audience as it is at that moment).
+function iniciarEnvio(e, ec, db) {
+  const agora = Date.now();
+  let recentes = 0;
+  e.fila = contatosFiltrados(db, e.filtros || {}).filter((c) => {
+    if (recebeuRecente(ec, c.email, agora)) { recentes += 1; return false; }
+    return true;
+  }).map((c) => ({ ...c, status: 'pendente' }));
+  e.total = e.fila.length;
+  e.recentes = recentes;
+  e.status = 'enviando';
+  e.iniciadoEm = new Date().toISOString();
+}
+
 async function tick() {
   if (running || Date.now() < nextWakeAt) return;
   running = true;
   try {
-    const db = store.load();
-    const ec = getEC(db);
+    let db = store.load();
+    let ec = getEC(db);
+    // A scheduled campaign whose time has come starts when no other is sending.
+    if (!ec.envios.some((e) => e.status === 'enviando')) {
+      const devido = ec.envios.filter((e) => e.status === 'agendado' && Date.parse(e.agendadoPara) <= Date.now())
+        .sort((a, b) => Date.parse(a.agendadoPara) - Date.parse(b.agendadoPara))[0];
+      if (devido) {
+        await mutate((x, d) => { const e = x.envios.find((y) => y.id === devido.id); if (e && e.status === 'agendado') iniciarEnvio(e, x, d); });
+        db = store.load();
+        ec = getEC(db);
+      }
+    }
     const envio = ec.envios.find((e) => e.status === 'enviando' && (e.fila || []).some((f) => f.status === 'pendente'));
     if (!envio) {
       const terminou = ec.envios.find((e) => e.status === 'enviando');
       if (terminou) await mutate((x) => { const e = x.envios.find((y) => y.id === terminou.id); if (e) { e.status = 'concluido'; e.concluidoEm = new Date().toISOString(); } });
-      nextWakeAt = Date.now() + 60000;
+      nextWakeAt = Date.now() + 30000;
       return;
     }
+    const cfg = ec.config;
+    const agora = Date.now();
     const quando = Date.parse(ec.proximoEnvioEm || 0) || 0;
-    if (quando > Date.now()) { nextWakeAt = quando; return; }
+    if (quando > agora) { nextWakeAt = quando; return; }
+    if (!dentroDaJanela(cfg)) { nextWakeAt = agora + 5 * 60000; return; }
     const hoje = diaBrasilia();
-    if ((ec.enviosDia[hoje] || 0) >= ec.config.limiteDiario) { nextWakeAt = Date.now() + 30 * 60000; return; }
+    if ((ec.enviosDia[hoje] || 0) >= cfg.limiteDiario) { nextWakeAt = agora + 30 * 60000; return; }
+    const ultimaHora = ec.horaEnvios.filter((t) => t > agora - 3600000).sort((a, b) => a - b);
+    if (ultimaHora.length >= cfg.limitePorHora) { nextWakeAt = ultimaHora[ultimaHora.length - cfg.limitePorHora] + 3600000 + 5000; return; }
+
     const item = envio.fila.find((f) => f.status === 'pendente');
     let status = 'enviado';
     let erro = '';
     if (ec.optout.includes(item.email)) status = 'saiu';
+    else if (recebeuRecente(ec, item.email, agora)) status = 'recente';
     else {
       try { await enviarEmail(envio.conteudo, item, ec.segredo); } catch (err) { status = 'falha'; erro = (err.response && err.response.status ? `HTTP ${err.response.status} ` : '') + err.message; }
     }
-    const espera = ec.config.intervaloSeg * 1000 * (0.8 + Math.random() * 0.4);
+    let espera = status === 'enviado' || status === 'falha' ? cfg.intervaloSeg * 1000 * (0.8 + Math.random() * 0.4) : 500;
     await mutate((x) => {
       const e = x.envios.find((y) => y.id === envio.id);
       if (!e) return;
@@ -194,10 +239,25 @@ async function tick() {
       if (f) { f.status = status; if (erro) f.erro = erro; }
       e.enviados = e.fila.filter((y) => y.status === 'enviado').length;
       e.falhas = e.fila.filter((y) => y.status === 'falha').length;
-      if (status === 'enviado') x.enviosDia[hoje] = (x.enviosDia[hoje] || 0) + 1;
+      if (status === 'enviado') {
+        const t = Date.now();
+        x.enviosDia[hoje] = (x.enviosDia[hoje] || 0) + 1;
+        x.horaEnvios = x.horaEnvios.filter((h) => h > t - 3600000).concat(t);
+        x.ultimoEnvio[item.email] = new Date(t).toISOString();
+        x.seq += 1;
+        if (x.config.pausaACada && x.seq >= x.config.pausaACada) {
+          x.seq = 0;
+          espera = x.config.pausaMin * 60000 * (0.8 + Math.random() * 0.4);
+        }
+      }
+      const corte = diaBrasilia(new Date(Date.now() - 7 * 86400000));
+      Object.keys(x.enviosDia).forEach((k) => { if (k < corte) delete x.enviosDia[k]; });
+      const corteFreq = Date.now() - 90 * 86400000;
+      Object.keys(x.ultimoEnvio).forEach((k) => { if (!(Date.parse(x.ultimoEnvio[k]) > corteFreq)) delete x.ultimoEnvio[k]; });
       // Many failures in a row means the n8n webhook is down: pause instead of burning the list.
-      const ultimas = e.fila.filter((y) => y.status !== 'pendente').slice(-5);
-      if (ultimas.length === 5 && ultimas.every((y) => y.status === 'falha')) { e.status = 'pausado'; e.aviso = `Pausado: 5 falhas seguidas (${erro}). Confira o webhook do n8n e clique em Retomar.`; }
+      const n = x.config.maxFalhas;
+      const ultimas = e.fila.filter((y) => !['pendente', 'saiu', 'recente'].includes(y.status)).slice(-n);
+      if (ultimas.length === n && ultimas.every((y) => y.status === 'falha')) { e.status = 'pausado'; e.aviso = `Pausado: ${n} falhas seguidas (${erro}). Confira o webhook do n8n e clique em Retomar.`; }
       x.proximoEnvioEm = new Date(Date.now() + espera).toISOString();
     });
     nextWakeAt = Date.now() + espera;
@@ -224,17 +284,31 @@ function lerConteudo(b) {
 
 function resumo(db) {
   const ec = getEC(db);
+  const cfg = ec.config;
+  const ciclo = cfg.pausaACada ? cfg.pausaACada * cfg.intervaloSeg + cfg.pausaMin * 60 : 0;
+  const porHora = Math.floor(Math.min(cfg.limitePorHora, ciclo ? (3600 * cfg.pausaACada) / ciclo : 3600 / cfg.intervaloSeg));
+  const horas = ((cfg.janelaFim - cfg.janelaInicio + 24) % 24) || 24;
+  const agora = Date.now();
   return {
-    config: ec.config,
+    config: cfg,
     total: todosContatos(db).length,
     optout: ec.optout.length,
     enviadosHoje: ec.enviosDia[diaBrasilia()] || 0,
+    enviadosUltimaHora: ec.horaEnvios.filter((t) => t > agora - 3600000).length,
+    porHora,
+    porDia: Math.min(cfg.limiteDiario, horas * porHora),
+    proximoEnvioEm: ec.proximoEnvioEm,
     padroes: padroes(),
-    envios: ec.envios.slice(0, 10).map((e) => ({ ...e, fila: undefined, pendentes: (e.fila || []).filter((f) => f.status === 'pendente').length, ultimasFalhas: (e.fila || []).filter((f) => f.status === 'falha').slice(-3) })),
+    envios: ec.envios.slice(0, 10).map((e) => ({
+      ...e, fila: undefined,
+      publicoDescricao: e.filtros ? publico.descreverFiltros(e.filtros) : 'Todos os contatos',
+      pendentes: (e.fila || []).filter((f) => f.status === 'pendente').length,
+      ultimasFalhas: (e.fila || []).filter((f) => f.status === 'falha').slice(-3),
+    })),
   };
 }
 
-function registerEmailCampanhaRoutes(app, { requireAdminAuth }) {
+function registerEmailCampanhaRoutes(app, { requireAdminAuth, parseDatetimeLocalAsBrasilia: parseLocal, formatDatetimeBrasiliaDisplay: fmt }) {
   setInterval(() => { tick(); }, TICK_MS).unref();
 
   app.post('/admin/email-campanha/previa', requireAdminAuth, (req, res) => {
@@ -253,24 +327,45 @@ function registerEmailCampanhaRoutes(app, { requireAdminAuth }) {
     }
   });
 
+  // Audience preview for the e-mail filters.
+  app.post('/api/admin/email-campanha/previa-publico', requireAdminAuth, (req, res) => {
+    const db = store.load();
+    const ec = getEC(db);
+    const lista = contatosFiltrados(db, req.body);
+    const recentes = lista.filter((c) => recebeuRecente(ec, c.email)).length;
+    const r = resumo(db);
+    res.json({
+      total: lista.length - recentes, recentes, porDia: r.porDia,
+      exemplo: lista.slice(0, 5).map((c) => `${c.nome || 'Sem nome'} · ${c.email.replace(/^(.{2}).*(@.*)$/, '$1…$2')}`),
+    });
+  });
+
   app.post('/api/admin/email-campanha', requireAdminAuth, async (req, res) => {
     const conteudo = lerConteudo(req.body);
-    const total = await mutate((ec, db) => {
-      if (ec.envios.some((e) => e.status === 'enviando')) return -1;
-      const fila = todosContatos(db).map((c) => ({ ...c, status: 'pendente' }));
-      ec.envios.unshift({ id: crypto.randomUUID(), conteudo, status: 'enviando', total: fila.length, enviados: 0, falhas: 0, fila, criadoEm: new Date().toISOString() });
+    const filtros = publico.normalizarFiltros(req.body, { fontesPadrao: TODAS_FONTES });
+    const agendadoPara = req.body.quando === 'agendar' && req.body.sendAt && parseLocal ? parseLocal(req.body.sendAt) : null;
+    const agendar = agendadoPara && Date.parse(agendadoPara) > Date.now() + 60000;
+    const out = await mutate((ec, db) => {
+      if (!agendar && ec.envios.some((e) => e.status === 'enviando')) return { erro: 'Já tem uma campanha de e-mail enviando. Espere terminar, pause/cancele, ou agende esta para depois.' };
+      const e = { id: crypto.randomUUID(), conteudo, filtros, status: 'agendado', agendadoPara: agendar ? agendadoPara : null, total: 0, enviados: 0, falhas: 0, fila: [], criadoEm: new Date().toISOString() };
+      if (!agendar) iniciarEnvio(e, ec, db);
+      if (!agendar && !e.total) return { erro: `Ninguém para enviar com esses filtros${e.recentes ? ` (${e.recentes} receberam outra campanha nos últimos ${ec.config.freqDias} dias)` : ''}.` };
+      ec.envios.unshift(e);
       ec.envios = ec.envios.slice(0, 20);
-      return fila.length;
+      return { e };
     });
-    if (total < 0) return res.redirect('/admin/mensagens?emailErro=' + encodeURIComponent('Já tem uma campanha de e-mail enviando. Espere terminar ou pause/cancele.') + '#email');
+    if (out.erro) return res.redirect('/admin/mensagens?emailErro=' + encodeURIComponent(out.erro) + '#email');
     nextWakeAt = 0;
-    return res.redirect('/admin/mensagens?emailOk=' + encodeURIComponent(`Campanha iniciada para ${total} contatos.`) + '#email');
+    const msg = agendar
+      ? `Campanha agendada para ${fmt ? fmt(agendadoPara) : agendadoPara}. O público é calculado na hora do envio.`
+      : `Campanha iniciada para ${out.e.total} contatos${out.e.recentes ? ` (${out.e.recentes} ficaram de fora por terem recebido outra campanha há pouco)` : ''}.`;
+    return res.redirect('/admin/mensagens?emailOk=' + encodeURIComponent(msg) + '#email');
   });
 
   app.post('/api/admin/email-campanha/config', requireAdminAuth, async (req, res) => {
     await mutate((ec, db) => {
       db.emailCampanha = db.emailCampanha || {};
-      ec.config = { intervaloSeg: int(req.body.intervaloSeg, 3, 600, ec.config.intervaloSeg), limiteDiario: int(req.body.limiteDiario, 1, 5000, ec.config.limiteDiario) };
+      ec.config = lerConfig(req.body, ec.config);
     });
     nextWakeAt = 0;
     res.redirect('/admin/mensagens?emailOk=' + encodeURIComponent('Ajustes salvos.') + '#email');
@@ -285,7 +380,7 @@ function registerEmailCampanhaRoutes(app, { requireAdminAuth }) {
         e.status = 'enviando'; delete e.aviso;
         e.fila.forEach((f) => { if (f.status === 'falha') { f.status = 'pendente'; delete f.erro; } });
       }
-      if (req.params.acao === 'cancelar' && ['enviando', 'pausado'].includes(e.status)) e.status = 'cancelado';
+      if (req.params.acao === 'cancelar' && ['enviando', 'pausado', 'agendado'].includes(e.status)) e.status = 'cancelado';
     });
     nextWakeAt = 0;
     res.redirect('/admin/mensagens#email');
@@ -301,4 +396,4 @@ function registerEmailCampanhaRoutes(app, { requireAdminAuth }) {
   });
 }
 
-module.exports = { registerEmailCampanhaRoutes, resumo, todosContatos, montarHtml, _internals: { padroes, lerConteudo } };
+module.exports = { registerEmailCampanhaRoutes, resumo, todosContatos, contatosFiltrados, montarHtml, _internals: { padroes, lerConteudo, dentroDaJanela } };

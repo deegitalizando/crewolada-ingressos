@@ -1,0 +1,62 @@
+<%
+  // Audience filters shared by the WhatsApp and e-mail campaigns.
+  // Params: id, canal ('whatsapp' | 'email'), previa (preview URL), marcadas (sources checked by default), pi (publicoInfo).
+%>
+<div class="publico-box" id="<%= id %>" data-canal="<%= canal %>" data-previa="<%= previa %>">
+  <input type="hidden" name="canal" value="<%= canal %>" />
+
+  <div class="filtro-grupo">
+    <div class="filtro-titulo">1. Quem são <span class="hint">(marque um ou mais)</span></div>
+    <div class="filtro-cols">
+      <% pi.grupos.forEach(function(g) { %>
+        <div>
+          <div class="hint" style="margin:0 0 4px;font-weight:700"><%= g.titulo %></div>
+          <% g.fontes.forEach(function(k) { %>
+            <label class="radio-row" style="padding:3px 0"><input type="checkbox" name="fontes" value="<%= k %>" <%= marcadas.includes(k) ? 'checked' : '' %> /> <%= pi.fontes[k] %></label>
+          <% }) %>
+        </div>
+      <% }) %>
+    </div>
+  </div>
+
+  <% if (pi.eventos.length) { %>
+  <div class="filtro-grupo">
+    <div class="filtro-titulo">2. De quais eventos <span class="hint">(vale para ingresso, cortesia, acompanhante e compra não finalizada · nenhum marcado = todos)</span></div>
+    <div class="chips-row">
+      <% pi.eventos.forEach(function(ev) { %>
+        <label class="chip-check"><input type="checkbox" name="eventos" value="<%= ev.id %>" /><span><%= ev.name %> <small>(<%= ev.dateLabel %> · <%= ev.pedidos %> pedidos)</small></span></label>
+      <% }) %>
+    </div>
+    <div class="hint" style="margin:10px 0 4px">Deixar de fora quem já tem ingresso de:</div>
+    <div class="chips-row">
+      <% pi.eventos.forEach(function(ev) { %>
+        <label class="chip-check chip-neg"><input type="checkbox" name="excluirEventos" value="<%= ev.id %>" <%= ev.atual ? 'checked' : '' %> /><span><%= ev.name %></span></label>
+      <% }) %>
+    </div>
+  </div>
+  <% } %>
+
+  <div class="filtro-grupo">
+    <div class="filtro-titulo">3. Estado <span class="hint">(pelo DDD do WhatsApp ou pelo formulário · nenhum marcado = todos)</span></div>
+    <% if (pi.estados.length) { %>
+      <div class="chips-row">
+        <% pi.estados.forEach(function(e) { %>
+          <label class="chip-check"><input type="checkbox" name="estados" value="<%= e.uf %>" /><span><%= e.uf %> <small><%= e.total %></small></span></label>
+        <% }) %>
+      </div>
+      <% if (canal === 'email') { %><div class="hint" style="margin-top:6px">Quem só deixou e-mail (sem WhatsApp) não tem estado conhecido e fica de fora quando um estado é marcado.</div><% } %>
+    <% } else { %>
+      <div class="hint">Ainda não há contatos com estado identificado.</div>
+    <% } %>
+  </div>
+
+  <div class="filtro-grupo">
+    <div class="filtro-titulo">4. Período <span class="hint">(data da compra / cadastro · em branco = desde sempre)</span></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <label style="flex:1 1 160px">De<input type="date" name="de" /></label>
+      <label style="flex:1 1 160px">Até<input type="date" name="ate" /></label>
+    </div>
+  </div>
+
+  <div class="publico-previa">Calculando…</div>
+</div>

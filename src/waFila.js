@@ -35,6 +35,12 @@ const DEFAULTS = {
   versoes: 5,
   iaAtiva: true,
   pausado: false,
+  // Safety locks (anti-ban):
+  limitePorHora: 25, // never more than this in any 60 minutes
+  pausaACada: 15, // after this many messages in a row, a long break (0 = off)
+  pausaMin: 10, // length of that break, in minutes (+/- variacaoPct)
+  maxFalhas: 5, // this many failures in a row pauses the queue (webhook/number down)
+  freqDias: 7, // a campaign never reaches who got another campaign in the last N days (0 = off)
 };
 
 const int = (v, min, max, d) => {
@@ -53,6 +59,11 @@ function getConfig(db) {
     versoes: int(c.versoes, 1, 10, DEFAULTS.versoes),
     iaAtiva: c.iaAtiva !== false,
     pausado: c.pausado === true,
+    limitePorHora: int(c.limitePorHora, 1, 120, DEFAULTS.limitePorHora),
+    pausaACada: int(c.pausaACada, 0, 500, DEFAULTS.pausaACada),
+    pausaMin: int(c.pausaMin, 1, 180, DEFAULTS.pausaMin),
+    maxFalhas: int(c.maxFalhas, 1, 50, DEFAULTS.maxFalhas),
+    freqDias: int(c.freqDias, 0, 90, DEFAULTS.freqDias),
   };
 }
 
@@ -66,6 +77,11 @@ function parseConfig(body, atual) {
     versoes: int(body.versoes, 1, 10, atual.versoes),
     iaAtiva: body.iaAtiva === 'on',
     pausado: atual.pausado,
+    limitePorHora: int(body.limitePorHora, 1, 120, atual.limitePorHora),
+    pausaACada: int(body.pausaACada, 0, 500, atual.pausaACada),
+    pausaMin: int(body.pausaMin, 1, 180, atual.pausaMin),
+    maxFalhas: int(body.maxFalhas, 1, 50, atual.maxFalhas),
+    freqDias: int(body.freqDias, 0, 90, atual.freqDias),
   };
 }
 
@@ -77,7 +93,18 @@ function getFila(db) {
     lotes: Array.isArray(f.lotes) ? f.lotes : [],
     enviosDia: f.enviosDia && typeof f.enviosDia === 'object' ? f.enviosDia : {},
     proximoEnvioEm: f.proximoEnvioEm || null,
+    seq: Number(f.seq) || 0, // messages since the last long break
+    falhasSeguidas: Number(f.falhasSeguidas) || 0,
+    ultimoEnvio: f.ultimoEnvio && typeof f.ultimoEnvio === 'object' ? f.ultimoEnvio : {}, // number -> last campaign
+    aviso: f.aviso || '',
   };
+}
+
+// Got another campaign within the last `freqDias` days?
+function recebeuRecente(f, cfg, numero, agora = Date.now()) {
+  if (!cfg.freqDias) return false;
+  const t = Date.parse(f.ultimoEnvio[numero] || '');
+  return Number.isFinite(t) && agora - t < cfg.freqDias * 86400000;
 }
 
 const diaBrasilia = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
@@ -182,10 +209,13 @@ function primeiroNome(nome) {
   return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : '';
 }
 
-async function enfileirar({ origem, titulo, template, destinatarios, varsBase = {} }) {
+// canal: 'ambos' (WhatsApp + e-mail through the reminder webhook; people with no
+// WhatsApp get the e-mail at once) or 'whatsapp' (WhatsApp only, e-mail left out).
+async function enfileirar({ origem, titulo, template, destinatarios, varsBase = {}, canal = 'ambos' }) {
   const cfg = getConfig(store.load());
   const versoes = await gerarVersoes(template, cfg);
-  if (!versoes.length) return { fila: 0, emailSo: 0, ignorados: 0 };
+  if (!versoes.length) return { fila: 0, emailSo: 0, ignorados: 0, recentes: 0 };
+  const soWhatsapp = canal === 'whatsapp';
   const loteId = crypto.randomUUID();
   const ordem = versoes.map((_, i) => i).sort(() => Math.random() - 0.5);
   let k = 0;
@@ -201,32 +231,38 @@ async function enfileirar({ origem, titulo, template, destinatarios, varsBase = 
     const vistos = new Set();
     let fila = 0;
     let ignorados = 0;
+    let recentes = 0;
     const agora = new Date().toISOString();
+    const pendentes = new Set(db.waEnvio.itens.filter((i) => i.status === 'pendente' && i.origem === 'campanha').map((i) => i.whatsapp));
     destinatarios.forEach((d) => {
       const digits = String(d.whatsapp || '').replace(/\D/g, '');
       if (digits.length < 10) {
-        if (d.email) emailSo.push({ ...d, mensagem: render(d) });
+        if (d.email && !soWhatsapp) emailSo.push({ ...d, mensagem: render(d) });
         return;
       }
       const numero = normalizePhone(digits);
       if (vistos.has(numero)) return;
       vistos.add(numero);
       if (optout.has(numero)) { ignorados += 1; return; }
+      // Campaigns: not to who got (or is about to get) another campaign recently.
+      if (origem === 'campanha' && (recebeuRecente(db.waEnvio, cfg, numero) || (cfg.freqDias && pendentes.has(numero)))) { recentes += 1; return; }
       db.waEnvio.itens.push({
-        id: crypto.randomUUID(), loteId, nome: d.nome || '', whatsapp: numero, email: d.email || '',
+        id: crypto.randomUUID(), loteId, origem, nome: d.nome || '', whatsapp: numero, email: soWhatsapp ? '' : (d.email || ''),
         mensagem: render(d), status: 'pendente', criadoEm: agora,
       });
       fila += 1;
     });
-    db.waEnvio.lotes.unshift({ id: loteId, origem, titulo, total: fila, versoes, criadoEm: agora });
-    db.waEnvio.lotes = db.waEnvio.lotes.slice(0, 50);
+    if (fila) {
+      db.waEnvio.lotes.unshift({ id: loteId, origem, titulo, canal, total: fila, versoes, criadoEm: agora });
+      db.waEnvio.lotes = db.waEnvio.lotes.slice(0, 50);
+    }
     // Old finished items go first when the list gets long.
     if (db.waEnvio.itens.length > MAX_ITENS) {
       const pend = db.waEnvio.itens.filter((i) => i.status === 'pendente');
       const feitos = db.waEnvio.itens.filter((i) => i.status !== 'pendente').slice(-Math.max(0, MAX_ITENS - pend.length));
       db.waEnvio.itens = [...feitos, ...pend];
     }
-    return { fila, ignorados };
+    return { fila, ignorados, recentes };
   });
 
   // No WhatsApp on file: the e-mail can go right away (it is not what gets numbers banned).
@@ -262,10 +298,18 @@ async function tick() {
     if (!dentroDaJanela(cfg)) { nextWakeAt = agora + 5 * 60000; return; }
     const hoje = diaBrasilia();
     if ((f.enviosDia[hoje] || 0) >= cfg.limiteDiario) { nextWakeAt = agora + 30 * 60000; return; }
+    // Hourly cap: wait until the oldest send of the last hour leaves the window.
+    const ultimaHora = f.itens
+      .filter((i) => i.status === 'enviado' && Date.parse(i.enviadoEm || 0) > agora - 3600000)
+      .map((i) => Date.parse(i.enviadoEm)).sort((a, b) => a - b);
+    if (ultimaHora.length >= cfg.limitePorHora) {
+      nextWakeAt = ultimaHora[ultimaHora.length - cfg.limitePorHora] + 3600000 + 5000;
+      return;
+    }
 
     let status = 'enviado';
     let erro = '';
-    if (optoutSet(db).has(item.whatsapp)) {
+    if (optoutSet(db).has(item.whatsapp) || (item.origem === 'campanha' && recebeuRecente(f, cfg, item.whatsapp))) {
       status = 'ignorado';
     } else {
       try {
@@ -275,15 +319,37 @@ async function tick() {
         erro = err.message;
       }
     }
-    const espera = status === 'ignorado' ? 1000 : proximaEspera(cfg);
+    let espera = status === 'ignorado' ? 1000 : proximaEspera(cfg);
     await store.withDb((d) => {
       d.waEnvio = getFila(d);
-      const x = d.waEnvio.itens.find((i) => i.id === item.id);
-      if (x) { x.status = status; x.enviadoEm = new Date().toISOString(); if (erro) x.erro = erro; }
-      if (status === 'enviado') d.waEnvio.enviosDia[hoje] = (d.waEnvio.enviosDia[hoje] || 0) + 1;
+      const w = d.waEnvio;
+      const x = w.itens.find((i) => i.id === item.id);
+      const agoraIso = new Date().toISOString();
+      if (x) { x.status = status; x.enviadoEm = agoraIso; if (erro) x.erro = erro; }
+      if (status === 'enviado') {
+        w.enviosDia[hoje] = (w.enviosDia[hoje] || 0) + 1;
+        w.falhasSeguidas = 0;
+        if (item.origem === 'campanha') w.ultimoEnvio[item.whatsapp] = agoraIso;
+        // Long break every `pausaACada` messages: a human never sends 100 in a row.
+        w.seq += 1;
+        if (cfg.pausaACada && w.seq >= cfg.pausaACada) {
+          w.seq = 0;
+          const base = cfg.pausaMin * 60000;
+          espera = Math.round(base * (1 - cfg.variacaoPct / 100 + Math.random() * 2 * (cfg.variacaoPct / 100)));
+        }
+      }
+      if (status === 'falha') {
+        w.falhasSeguidas += 1;
+        if (w.falhasSeguidas >= cfg.maxFalhas) {
+          w.config = { ...getConfig(d), pausado: true };
+          w.aviso = `Fila pausada automaticamente: ${w.falhasSeguidas} falhas seguidas (último erro: ${erro}). Confira o n8n / Evolution API e clique em Retomar.`;
+        }
+      }
       const corte = diaBrasilia(new Date(Date.now() - 7 * 86400000));
-      Object.keys(d.waEnvio.enviosDia).forEach((k) => { if (k < corte) delete d.waEnvio.enviosDia[k]; });
-      d.waEnvio.proximoEnvioEm = new Date(Date.now() + espera).toISOString();
+      Object.keys(w.enviosDia).forEach((k) => { if (k < corte) delete w.enviosDia[k]; });
+      const corteFreq = Date.now() - 90 * 86400000;
+      Object.keys(w.ultimoEnvio).forEach((k) => { if (!(Date.parse(w.ultimoEnvio[k]) > corteFreq)) delete w.ultimoEnvio[k]; });
+      w.proximoEnvioEm = new Date(Date.now() + espera).toISOString();
     });
     nextWakeAt = Date.now() + espera;
   } catch (err) {
@@ -305,14 +371,23 @@ function resumo(db) {
   const f = getFila(db);
   const pendentes = f.itens.filter((i) => i.status === 'pendente').length;
   const hoje = f.enviosDia[diaBrasilia()] || 0;
-  const porDia = Math.min(cfg.limiteDiario, Math.floor((((cfg.janelaFim - cfg.janelaInicio + 24) % 24 || 24) * 3600) / cfg.intervaloSeg));
+  // Real pace: interval, long breaks and the hourly cap.
+  const ciclo = cfg.pausaACada ? cfg.pausaACada * cfg.intervaloSeg + cfg.pausaMin * 60 : 0;
+  const porHoraRitmo = ciclo ? (3600 * cfg.pausaACada) / ciclo : 3600 / cfg.intervaloSeg;
+  const porHora = Math.min(cfg.limitePorHora, porHoraRitmo);
+  const horas = ((cfg.janelaFim - cfg.janelaInicio + 24) % 24) || 24;
+  const porDia = Math.min(cfg.limiteDiario, Math.floor(horas * porHora));
+  const umaHora = Date.now() - 3600000;
   return {
     cfg,
     pendentes,
     enviadosHoje: hoje,
     falhas: f.itens.filter((i) => i.status === 'falha').length,
     proximoEnvioEm: f.proximoEnvioEm,
-    duracaoMin: Math.round((pendentes * cfg.intervaloSeg) / 60),
+    duracaoMin: Math.round((pendentes / Math.max(porHora, 0.1)) * 60),
+    porHora: Math.floor(porHora),
+    enviadosUltimaHora: f.itens.filter((i) => i.status === 'enviado' && Date.parse(i.enviadoEm || 0) > umaHora).length,
+    aviso: f.aviso,
     porDia,
     dias: porDia ? Math.ceil(pendentes / porDia) : 0,
     lotes: f.lotes.slice(0, 10).map((l) => {
@@ -329,7 +404,7 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
       db.waEnvio.config = parseConfig(req.body, getConfig(db));
     });
     wake();
-    res.redirect('/admin/mensagens?saved=1#protecao');
+    res.redirect('/admin/mensagens?saved=1#whatsapp');
   });
 
   app.post('/api/admin/whatsapp-envio/:acao', requireAdminAuth, async (req, res) => {
@@ -338,12 +413,28 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
       db.waEnvio = getFila(db);
       const cfg = getConfig(db);
       if (acao === 'pausar') db.waEnvio.config = { ...cfg, pausado: true };
-      if (acao === 'retomar') db.waEnvio.config = { ...cfg, pausado: false };
+      if (acao === 'retomar') { db.waEnvio.config = { ...cfg, pausado: false }; db.waEnvio.falhasSeguidas = 0; db.waEnvio.aviso = ''; }
       if (acao === 'cancelar') db.waEnvio.itens.forEach((i) => { if (i.status === 'pendente') i.status = 'cancelado'; });
       if (acao === 'reenviar-falhas') db.waEnvio.itens.forEach((i) => { if (i.status === 'falha') { i.status = 'pendente'; delete i.erro; } });
     });
     wake();
-    res.redirect('/admin/mensagens?saved=1#protecao');
+    res.redirect('/admin/mensagens?saved=1#whatsapp');
+  });
+
+  // Test: one message, right now, to the admin's own number (WhatsApp only).
+  app.post('/api/admin/whatsapp-envio/teste', requireAdminAuth, async (req, res) => {
+    const volta = (k, msg) => res.redirect(`/admin/mensagens?${k}=${encodeURIComponent(msg)}#whatsapp`);
+    const numero = String(req.body.numeroTeste || '').replace(/\D/g, '');
+    const texto = splitVersoes(req.body.mensagem)[0];
+    if (numero.length < 10) return volta('waErro', 'Número de teste inválido (use DDD + número).');
+    if (!texto) return volta('waErro', 'Escreva a mensagem antes de testar.');
+    const mensagem = renderTemplate(duplasChaves(texto), { nome: 'Teste', nomeCompleto: 'Teste', link: process.env.BASE_URL || 'https://crewolada.com' });
+    try {
+      await sendReminder({ nome: 'Teste', whatsapp: numero, email: '', mensagem });
+      return volta('waOk', `Teste enviado para ${numero}. Se não chegar em 1-2 min, confira o workflow de lembretes no n8n.`);
+    } catch (err) {
+      return volta('waErro', `O teste falhou: ${err.message}`);
+    }
   });
 
   // "Gerar versões" button next to each message box.
@@ -357,6 +448,6 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
 }
 
 module.exports = {
-  enfileirar, startWaFilaScheduler, registerWaFilaRoutes, resumo, getConfig,
+  enfileirar, startWaFilaScheduler, registerWaFilaRoutes, resumo, getConfig, getFila, recebeuRecente,
   _internals: { versoesLocais, gerarVersoes, dentroDaJanela, proximaEspera },
 };

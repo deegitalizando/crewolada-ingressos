@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const store = require('./store');
 const mp = require('./mercadopago');
 const { getLotes, getCurrentLote, getSoldOutLotes } = require('./lotes');
-const { currentEvent, LEGACY_EVENT, EVENTS, inEvent, orderEventId, eventForOrder, eventStatus, syncEvents, getEventById, SP_EVENT, salesOpensAt, salesHeldBack , showLeftBelow, showLeft } = require('./event');
+const { currentEvent, LEGACY_EVENT, EVENTS, inEvent, orderEventId, eventForOrder, eventStatus, syncEvents, getEventById, SP_EVENT, salesOpensAt, salesHeldBack , showLeftBelow, showLeft, eventTemplateVars } = require('./event');
 const { registerEventosRoutes } = require('./eventos');
 const { registerContatoRoutes } = require('./contato');
 const { registerLinksRoutes } = require('./links');
@@ -1814,7 +1814,7 @@ registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasilia
 registerMusicaPersonalizadaRoutes(app, { eventInfo });
 waFila.registerWaFilaRoutes(app, { requireAdminAuth });
 const emailCampanha = require('./emailCampanha');
-emailCampanha.registerEmailCampanhaRoutes(app, { requireAdminAuth });
+emailCampanha.registerEmailCampanhaRoutes(app, { requireAdminAuth, parseDatetimeLocalAsBrasilia, formatDatetimeBrasiliaDisplay });
 // WhatsApp sweep: answers chats nobody replied to. Ticket requests go through the same
 // lookup the n8n bot calls (sends the PDF and returns the text to reply).
 require('./varreduraWa').registerVarreduraRoutes(app, {
@@ -1844,9 +1844,14 @@ app.get('/admin/mensagens', requireAdminAuth, (req, res) => {
     campaigns: campaigns.map((c) => ({ ...c, sendAtLocal: formatDatetimeLocalBrasilia(c.sendAt) })),
     waResumo: waFila.resumo(db),
     emailResumo: emailCampanha.resumo(db),
-    publicoInfo: { fontes: publico.FONTES, eventos: publico.eventosComPedidos(db), currentEventId: currentEvent.id, descrever: publico.descreverFiltros },
+    publicoInfo: {
+      fontes: publico.FONTES, grupos: publico.GRUPOS_FONTES, eventos: publico.eventosComPedidos(db),
+      estados: publico.estadosDisponiveis(db), currentEventId: currentEvent.id, descrever: publico.descreverFiltros,
+    },
     emailOk: req.query.emailOk || null,
     emailErro: req.query.emailErro || null,
+    waOk: req.query.waOk || null,
+    waErro: req.query.waErro || null,
     fmtDisplay: (iso) => (iso ? formatDatetimeBrasiliaDisplay(iso) : ''),
     musicaAbandonoHoras: Number(process.env.MUSICA_ABANDONO_HORAS || 2),
     musicaRecompraDias: Number(process.env.MUSICA_RECOMPRA_DIAS || 7),
@@ -1864,46 +1869,65 @@ app.post('/api/admin/mensagens', requireAdminAuth, async (req, res) => {
       db.eventStartAt = parsed;
     }
   });
-  res.redirect('/admin/mensagens?saved=1');
+  res.redirect('/admin/mensagens?saved=1#lembretes');
 });
 
+// WhatsApp campaigns (aba WhatsApp): WhatsApp only, audience from the filters of
+// src/publico.js, sent now or at a scheduled time through the protected queue (src/waFila.js).
 app.post('/api/admin/campanhas', requireAdminAuth, async (req, res) => {
+  const volta = (k, msg) => res.redirect(`/admin/mensagens?${k}=${encodeURIComponent(msg)}#whatsapp`);
   const mensagem = String(req.body.mensagem || '').trim();
-  const sendAtLocal = req.body.sendAt;
-  if (!mensagem || !sendAtLocal) {
-    return res.redirect('/admin/mensagens');
-  }
-  const audiencia = ['ingressos', 'musica', 'todos'].includes(req.body.audiencia) ? req.body.audiencia : 'ingressos';
-  // New campaigns pick their audience with filters (src/publico.js): sources, events, exclusions.
-  const filtros = req.body.fontes ? publico.normalizarFiltros(req.body) : null;
+  if (!mensagem) return volta('waErro', 'Escreva a mensagem.');
+  const filtros = publico.normalizarFiltros({ ...req.body, canal: 'whatsapp' });
+  const agora = req.body.quando !== 'agendar';
+  const sendAt = agora ? new Date().toISOString() : (req.body.sendAt ? parseDatetimeLocalAsBrasilia(req.body.sendAt) : null);
+  if (!sendAt) return volta('waErro', 'Escolha a data e hora do envio.');
 
-  const campaign = {
-    id: crypto.randomUUID(),
-    mensagem,
-    audiencia,
-    filtros,
-    sendAt: parseDatetimeLocalAsBrasilia(sendAtLocal),
-    sent: false,
-    createdAt: new Date().toISOString(),
-  };
+  if (agora) {
+    const pessoas = publico.montarPublico(store.load(), filtros);
+    if (!pessoas.length) return volta('waErro', 'Ninguém com WhatsApp para esses filtros.');
+    const r = await waFila.enfileirar({
+      origem: 'campanha',
+      canal: 'whatsapp',
+      titulo: `Campanha WhatsApp · ${pessoas.length} pessoas`,
+      template: mensagem,
+      varsBase: { ...eventTemplateVars(currentEvent), link: process.env.BASE_URL || 'https://crewolada.com' },
+      destinatarios: pessoas.map((p) => ({ nome: p.nome, whatsapp: p.whatsapp })),
+    });
+    const fora = [r.recentes ? `${r.recentes} receberam outra campanha há pouco` : '', r.ignorados ? `${r.ignorados} pediram para sair` : ''].filter(Boolean).join(', ');
+    if (!r.fila) return volta('waErro', `Nenhuma mensagem entrou na fila${fora ? ` (${fora})` : ''}.`);
+    await store.withDb((db) => {
+      db.campaigns = db.campaigns || [];
+      db.campaigns.push({ id: crypto.randomUUID(), mensagem, canal: 'whatsapp', filtros, sendAt, sent: true, createdAt: new Date().toISOString() });
+    });
+    return volta('waOk', `${r.fila} mensagens entraram na fila protegida${fora ? ` (${fora}: ficaram de fora)` : ''}.`);
+  }
 
   await store.withDb((db) => {
     db.campaigns = db.campaigns || [];
-    db.campaigns.push(campaign);
+    db.campaigns.push({ id: crypto.randomUUID(), mensagem, canal: 'whatsapp', filtros, sendAt, sent: false, createdAt: new Date().toISOString() });
   });
-
-  res.redirect('/admin/mensagens?saved=1');
+  return volta('waOk', 'Campanha agendada. O público é calculado na hora do envio.');
 });
 
 app.post('/api/admin/campanhas/previa', requireAdminAuth, (req, res) => {
-  res.json(publico.resumoPublico(store.load(), req.body));
+  const db = store.load();
+  const r = publico.resumoPublico(db, req.body);
+  // WhatsApp: who got another campaign within the "days between campaigns" lock is left out.
+  if (req.body.canal === 'whatsapp') {
+    const cfg = waFila.getConfig(db);
+    const fila = waFila.getFila(db);
+    r.recentes = publico.montarPublico(db, req.body).filter((p) => p.whatsapp && waFila.recebeuRecente(fila, cfg, p.whatsapp)).length;
+    r.porDia = waFila.resumo(db).porDia;
+  }
+  res.json(r);
 });
 
 app.post('/api/admin/campanhas/:id/excluir', requireAdminAuth, async (req, res) => {
   await store.withDb((db) => {
     db.campaigns = (db.campaigns || []).filter((c) => c.id !== req.params.id);
   });
-  res.redirect('/admin/mensagens?saved=1');
+  res.redirect('/admin/mensagens?saved=1#whatsapp');
 });
 
 // ---- painel do "Crie Sua Propria Musica" (pedidos de musica personalizada via IA) ----
