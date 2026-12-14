@@ -209,7 +209,7 @@ async function enfileirar({ origem, titulo, template, destinatarios, varsBase = 
     let fila = 0;
     let ignorados = 0;
     const agora = new Date().toISOString();
-    destinatarios.forEach((d) => {
+    require('./automacoes').embaralhar(destinatarios).forEach((d) => {
       const digits = String(d.whatsapp || '').replace(/\D/g, '');
       if (digits.length < 10) {
         if (d.email) emailSo.push({ ...d, mensagem: render(d) });
@@ -268,7 +268,7 @@ async function tick() {
     if (quando > agora) { nextWakeAt = quando; return; }
     if (!dentroDaJanela(cfg)) { nextWakeAt = agora + 5 * 60000; return; }
     const hoje = diaBrasilia();
-    if ((f.enviosDia[hoje] || 0) >= cfg.limiteDiario) { nextWakeAt = agora + 30 * 60000; return; }
+    if ((f.enviosDia[hoje] || 0) >= require('./automacoes').limiteDoDia(cfg.limiteDiario, hoje)) { nextWakeAt = agora + 30 * 60000; return; }
 
     let status = 'enviado';
     let erro = '';

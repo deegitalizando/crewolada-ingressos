@@ -220,6 +220,21 @@
         <p class="hint" style="margin-top:0">Mensagens em massa pelo <strong>chip de disparos</strong> (Evolution API) — nunca pelo número oficial, que fica só para o atendimento. Travas de segurança: <strong>uma mensagem por vez</strong>, no mínimo <strong>1 minuto</strong> entre cada envio (somando todos os disparos e a fila de E-mail e WhatsApp), só das <%= waCfg.janelaInicio %>h às <%= waCfg.janelaFim %>h, até <%= waCfg.limiteDiario %> por dia, nada sai com o chip desconectado e tudo pausa sozinho depois de 3 falhas seguidas. Quem respondeu SAIR nunca recebe.</p>
         <p class="hint"><span class="dot <%= chipOn ? 'on' : 'off' %>"></span> Chip de disparos: <strong><%= chipTxt %></strong><%= !waCfg.ativo ? ' · as automações do WhatsApp estão desligadas em Conexões' : '' %></p>
         <% if (!waOk || !chipOn) { %><div class="err-msg">Você pode agendar, mas nada sai até o chip estar conectado e as automações ligadas em <a href="/admin/automacoes?aba=config" style="color:inherit">Conexões</a>. Nada é perdido: a fila espera.</div><% } %>
+        <% const rt = waCfg.ritmo, re = evo.ritmoEstado; %>
+        <details class="rule" <%= rt.ativo ? '' : 'open' %>>
+          <summary><strong>Ritmo anti-padrão</strong> — <%= rt.ativo ? 'ligado' : 'desligado' %> · limite de hoje: <%= evo.limiteHoje %> mensagens<% if (rt.ativo && re && re.liberadoEm > Date.now()) { %> · próximo envio liberado às <%= fmt(new Date(re.liberadoEm).toISOString()) %> (<%= re.motivo %>)<% } %></summary>
+          <p class="hint">Para não parecer robô, os envios não seguem um ritmo fixo: o intervalo muda a cada mensagem (na maioria 1–2 min, às vezes 2–4 min, de vez em quando 4–8 min), depois de um bloco de mensagens vem uma pausa longa, o primeiro envio do dia sai num horário diferente a cada dia (5 a 40 min depois de abrir a janela), o limite diário varia entre 80% e 100% do configurado, a ordem dos contatos é sorteada e aparece “digitando…” antes de cada mensagem. O intervalo de cada disparo (abaixo) continua valendo: vale sempre o mais longo.</p>
+          <form method="POST" action="/admin/automacoes/ritmo" class="form">
+            <label class="switch"><input type="checkbox" name="ativo" <%= rt.ativo ? 'checked' : '' %> /> Ritmo anti-padrão ligado</label>
+            <div class="grid2">
+              <label>Pausa longa a cada (mín. de mensagens)<input type="number" name="blocoMin" min="2" value="<%= rt.blocoMin %>" /></label>
+              <label>… até (máx. de mensagens)<input type="number" name="blocoMax" min="2" value="<%= rt.blocoMax %>" /></label>
+              <label>Pausa longa de (min)<input type="number" name="pausaMin" min="1" value="<%= rt.pausaMin %>" /></label>
+              <label>… até (min)<input type="number" name="pausaMax" min="1" value="<%= rt.pausaMax %>" /></label>
+            </div>
+            <button type="submit" class="btn-secondary">Salvar ritmo</button>
+          </form>
+        </details>
 
         <% st.disparos.forEach((d) => { const feitos = (d.fila || []).filter((f) => f.status !== 'pendente').length; %>
           <div class="rule">
@@ -270,8 +285,8 @@
               </select>
             </label>
             <label>Início (horário de Brasília — vazio = agora)<input type="datetime-local" name="agendadoPara" /></label>
-            <label>Intervalo mínimo entre envios (s, mínimo 60)<input type="number" name="intervaloMin" min="60" value="60" /></label>
-            <label>Intervalo máximo (s)<input type="number" name="intervaloMax" min="60" value="120" /></label>
+            <label>Intervalo mínimo entre envios (s, mínimo 60)<input type="number" name="intervaloMin" min="60" value="90" /></label>
+            <label>Intervalo máximo (s)<input type="number" name="intervaloMax" min="60" value="240" /></label>
           </div>
           <label data-origem="lista">Contatos (um por linha: número e, se quiser, o nome)<textarea class="t" name="lista" placeholder="21999998888 Maria Silva&#10;(21) 98888-7777 João"></textarea></label>
           <label>Mensagem (use {{nome}} / {{primeiroNome}}; variações separadas por |||)<textarea class="t" name="mensagem" required style="min-height:120px" placeholder="Oi {{primeiroNome}}! O 2º lote da {{evento}} vira amanhã. Garanta o seu: https://crewolada.com ||| Fala {{primeiroNome}}! Últimas horas do lote atual da {{evento}} 🔥 https://crewolada.com"></textarea></label>
