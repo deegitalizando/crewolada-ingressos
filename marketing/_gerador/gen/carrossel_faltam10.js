@@ -5,7 +5,7 @@ const path = require('path');
 const { CSS, NOISE } = require('./base');
 
 const OUT = process.env.OUT;
-const W = 1080, H = 1350, N = { faq: 6, lote: 1 }[process.env.PIECE];
+const W = 1080, H = 1350, N = { faq: 6, lote: 1, sabia: 4 }[process.env.PIECE];
 
 const bgph = (n, pos = 'center', extra = '') => `<div class="bgph" style="background-image:url(foto${n}.jpg);background-position:${pos};${extra}"></div><div class="duo"></div><div class="shade"></div>`;
 const print = (src, x, y, w, r, cap = '') => `<div class="print" style="left:${x}px;top:${y}px;width:${w}px;transform:rotate(${r}deg)"><img src="${src}">${cap ? `<div class="cap">${cap}</div>` : ''}</div>`;
@@ -81,6 +81,43 @@ lote: [
     <div class="t a" style="left:90px;top:1040px;font-size:76px">LOTE 2: <span class="mus">R$ 25</span> · DEPOIS VIRA R$ 30</div>
     <div class="t serif" style="left:90px;right:90px;top:1140px;font-size:46px">Garante o teu em crewolada.com</div>
     ${hud(1)}`],
+],
+sabia: [
+  ['01_voce_sabia.png', 'bone', `
+    <div class="t lab" style="left:90px;top:150px">VOCÊ SABIA?</div>
+    <div class="rule" style="top:200px"></div>
+    <div class="t a" style="left:90px;top:300px;font-size:170px">VOCÊ SABIA</div>
+    <div class="t a" style="left:90px;top:460px;font-size:170px">QUE COM</div>
+    <div class="t a" style="left:70px;top:620px;font-size:470px;color:#E5A71B;-webkit-text-stroke:0">R$ 1</div>
+    <div class="t serif" style="left:90px;top:1090px;font-size:60px">real…</div>
+    <div class="next" style="bottom:110px">arrasta →</div>
+    ${hud(1)}`],
+  ['02_mais_49.png', 'mustard', `
+    <div class="t lab" style="left:90px;top:150px">VOCÊ SABIA?</div>
+    <div class="rule" style="top:200px"></div>
+    <div class="t a wh" style="left:70px;top:290px;font-size:400px">+R$ 49</div>
+    <div class="t a" style="left:90px;top:700px;font-size:150px">DO SEU</div>
+    <div class="t a" style="left:90px;top:850px;font-size:150px">NAMORADO /</div>
+    <div class="t a" style="left:90px;top:1000px;font-size:150px">MARIDO…</div>
+    <div class="next" style="bottom:110px">arrasta →</div>
+    ${hud(2)}`],
+  ['03_um_par.png', 'ink', `
+    ${fullc('ig_028', '50% 35%')}
+    <div class="t lab" style="left:90px;top:150px">VOCÊ SABIA?</div>
+    <div class="t a" style="left:90px;top:640px;font-size:110px">VOCÊ CONSEGUE COMPRAR</div>
+    <div class="t a mus" style="left:90px;top:760px;font-size:170px">1 PAR DE</div>
+    <div class="t a mus" style="left:90px;top:920px;font-size:170px">INGRESSOS</div>
+    <div class="t serif" style="left:90px;right:90px;top:1100px;font-size:54px">pra curtir a Crewolada nesse sábado?</div>
+    <div class="next" style="bottom:110px">arrasta →</div>
+    ${hud(3, 'CREWOLADA — PRÉ-RÉVEILLON', 'LOTE 2 · R$ 25 CADA', 'BANGU A.C.')}`],
+  ['04_cta.png', 'ink', `
+    ${fullc('ig_015', '50% 50%')}
+    <div class="t lab" style="left:90px;top:150px">SÁB 19.12 · 22H · BANGU A.C.</div>
+    <div class="t a" style="left:90px;top:560px;font-size:150px">FALTAM APENAS</div>
+    <div class="t a mus" style="left:90px;top:700px;font-size:260px">5 DIAS.</div>
+    <div class="t a" style="left:90px;top:960px;font-size:130px">TE VEJO LÁ?</div>
+    <div class="t serif" style="left:90px;right:90px;top:1110px;font-size:50px">Comenta <span class="up">INGRESSO</span> que te envio o link.</div>
+    ${hud(4, 'CREWOLADA — PRÉ-RÉVEILLON', 'VEM PRA CREW!', 'CREWOLADA.COM')}`],
 ],
 };
 const slides = PIECES[process.env.PIECE];
