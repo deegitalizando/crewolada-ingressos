@@ -326,6 +326,33 @@ async function receber(ev) {
 
 let deps = {};
 
+// People type in bursts ("Boa tarde" / "Tudo certo" / "queria saber da festa").
+// Answering each one separately made Davi introduce himself twice. Messages of
+// the same person that arrive within JUNTAR_MS of each other become ONE turn,
+// and one person's turns never run at the same time.
+const JUNTAR_MS = Number(process.env.DAVI_JUNTAR_MS || 9000);
+const rajadas = new Map(); // contato -> { textos, seq }
+const filasContato = new Map(); // contato -> promise of the turn in progress
+
+async function juntarRajada(contato, texto) {
+  const r = rajadas.get(contato) || { textos: [], seq: 0 };
+  r.textos.push(texto);
+  const meu = ++r.seq;
+  rajadas.set(contato, r);
+  await new Promise((ok) => setTimeout(ok, JUNTAR_MS));
+  if (r.seq !== meu) return null; // a newer message of the burst answers for all
+  rajadas.delete(contato);
+  return r.textos.join('\n');
+}
+
+function umDeCadaVez(contato, fn) {
+  const antes = filasContato.get(contato) || Promise.resolve();
+  const agora = antes.catch(() => {}).then(fn);
+  filasContato.set(contato, agora);
+  agora.finally(() => { if (filasContato.get(contato) === agora) filasContato.delete(contato); }).catch(() => {});
+  return agora;
+}
+
 async function processar(ev) {
   const db = store.load();
   const c = getCentral(db);
@@ -430,11 +457,18 @@ async function processar(ev) {
     }
     // Davi (AI attendant) answers every message inside the 24 h window, like a person would.
     if (!foraDaJanela && davi.disponivel(db)) {
+      const textoJunto = await juntarRajada(ev.from, texto);
+      if (textoJunto === null) {
+        await registrar({ de: ev.from, nome: ev.name, texto, acao: 'juntada com a próxima mensagem' });
+        return;
+      }
+      return await umDeCadaVez(ev.from, async () => {
       let resposta = null;
       try {
         resposta = await davi.responder({
-          contato: ev.from, nome: ev.name, texto,
+          contato: ev.from, nome: ev.name, texto: textoJunto,
           acoes: {
+            nomeContato: ev.name || '',
             enviarTexto: (txt) => enviar(c, to, txt),
             reenviarEmail: (order, tickets) => notifyOrderApproved(order, tickets, { origin: 'reenvio', channel: 'email' })
               .catch((err) => console.error('[davi] reenvio por e-mail falhou:', err.message)),
@@ -457,7 +491,7 @@ async function processar(ev) {
       // Davi failed: never leave the person without an answer (ignores the 12 h limit).
       await enviar(c, to, textoFesta(ev.name, deps));
       await registrar({ de: ev.from, nome: ev.name, texto, acao: 'informações da festa (Davi indisponível)' });
-      return;
+      });
     }
     // General message: the party info, once every 12 h per person (then a human answers).
     const ultima = Date.parse(c.genericas[ev.from] || 0) || 0;

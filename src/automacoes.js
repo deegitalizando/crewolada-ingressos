@@ -40,6 +40,20 @@ const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
 // Estado
 // ---------------------------------------------------------------------------
 
+// "Anti-pattern" rhythm for bulk sends (see envioEmMassa).
+function ritmoConfig(r = {}) {
+  const n = (v, min, max, d) => { const x = parseInt(v, 10); return Number.isInteger(x) ? Math.min(max, Math.max(min, x)) : d; };
+  const blocoMin = n(r.blocoMin, 2, 100, 8);
+  const pausaMin = n(r.pausaMin, 1, 240, 10);
+  return {
+    ativo: r.ativo !== false,
+    blocoMin,
+    blocoMax: Math.max(blocoMin, n(r.blocoMax, 2, 200, 15)),
+    pausaMin,
+    pausaMax: Math.max(pausaMin, n(r.pausaMax, 1, 480, 25)),
+  };
+}
+
 function getState(db) {
   const a = db.automacoes || {};
   const cfg = a.config || {};
@@ -59,6 +73,7 @@ function getState(db) {
         janelaInicio: Number.isInteger(wa.janelaInicio) ? wa.janelaInicio : 9,
         janelaFim: Number.isInteger(wa.janelaFim) ? wa.janelaFim : 21,
         limiteDiario: Number.isInteger(wa.limiteDiario) ? wa.limiteDiario : 200,
+        ritmo: ritmoConfig(wa.ritmo),
       },
     },
     regras: Array.isArray(a.regras) ? a.regras : [],
@@ -185,17 +200,18 @@ function mediaTypeFromUrl(url) {
 
 const wa = {
   state: (c) => waRequest(c, 'get', 'instance/connectionState'),
-  sendText: (c, number, text) => waRequest(c, 'post', 'message/sendText', { number, text }),
-  sendMedia: (c, number, mediaUrl, caption) => {
+  // `delay` (ms): Evolution shows "digitando..." for that long before sending.
+  sendText: (c, number, text, delay) => waRequest(c, 'post', 'message/sendText', { number, text, ...(delay ? { delay } : {}) }),
+  sendMedia: (c, number, mediaUrl, caption, delay) => {
     const mediatype = mediaTypeFromUrl(mediaUrl);
     const fileName = String(mediaUrl).split('?')[0].split('/').pop() || 'arquivo';
-    return waRequest(c, 'post', 'message/sendMedia', { number, mediatype, media: mediaUrl, caption: caption || '', fileName });
+    return waRequest(c, 'post', 'message/sendMedia', { number, mediatype, media: mediaUrl, caption: caption || '', fileName, ...(delay ? { delay } : {}) });
   },
 };
 
-async function waSend(c, number, text, mediaUrl) {
-  if (mediaUrl) return wa.sendMedia(c, number, mediaUrl, text);
-  return wa.sendText(c, number, text);
+async function waSend(c, number, text, mediaUrl, delay) {
+  if (mediaUrl) return wa.sendMedia(c, number, mediaUrl, text, delay);
+  return wa.sendText(c, number, text, delay);
 }
 
 // ---------------------------------------------------------------------------
@@ -211,11 +227,42 @@ async function waSend(c, number, text, mediaUrl) {
 //     are running at the same time;
 //   - after MAX_FALHAS_SEGUIDAS failures in a row, every bulk send pauses itself
 //     (a chip being blocked shows up exactly like this).
+// With the anti-pattern rhythm on (default), on top of that:
+//   - the gap after each message is random and uneven: usually 1-2 min, sometimes
+//     2-4 min, now and then 4-8 min;
+//   - after a random block of messages (8-15 by default) it takes a long break
+//     (10-25 min by default), with a new block size each time;
+//   - the first message of each day goes out 5-40 min after the window opens;
+//   - the daily limit is 80-100% of the configured one, different each day;
+//   - "digitando..." shows for a few seconds before each message.
+// The rhythm state lives in db.automacoes.ritmoEstado, so a restart keeps it.
 // ---------------------------------------------------------------------------
 
 const MIN_GAP_MS = 60000;
 const MAX_FALHAS_SEGUIDAS = 3;
 let ultimoEnvioMassa = 0;
+const rand = (min, max) => min + Math.random() * (max - min);
+const diaHoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+
+// Same number all day, different each day (0..1).
+function fracaoDoDia(dia) {
+  const h = crypto.createHash('sha256').update(`crew-${dia}`).digest();
+  return h.readUInt32BE(0) / 0xffffffff;
+}
+function limiteDoDia(limite, dia = diaHoje()) {
+  const r = getState(store.load()).config.whatsapp.ritmo;
+  if (!r.ativo) return limite;
+  return Math.max(1, Math.floor(limite * (0.8 + 0.2 * fracaoDoDia(dia))));
+}
+
+function proximoIntervaloMs() {
+  const x = Math.random();
+  if (x < 0.6) return rand(60, 120) * 1000;
+  if (x < 0.9) return rand(120, 240) * 1000;
+  return rand(240, 480) * 1000;
+}
+
+const horaMin = (ms) => new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 let falhasSeguidas = 0;
 let estadoCache = { em: 0, estado: '' };
 
@@ -252,12 +299,46 @@ async function envioEmMassa(numero, texto, mediaUrl) {
   if (pausa) return { aguardar: 5 * 60000, motivo: `pausado: ${pausa.motivo}` };
   const espera = ultimoEnvioMassa + MIN_GAP_MS - Date.now();
   if (espera > 0) return { aguardar: espera, motivo: 'intervalo mínimo' };
+  const ritmo = c.ritmo;
+  if (ritmo.ativo) {
+    const hoje = diaHoje();
+    const r = await store.withDb((db) => {
+      db.automacoes = db.automacoes || {};
+      const e = (db.automacoes.ritmoEstado = db.automacoes.ritmoEstado || {});
+      if (e.dia !== hoje) {
+        // New day: the first message goes out at a different time each day.
+        e.dia = hoje;
+        e.liberadoEm = Date.now() + rand(5, 40) * 60000;
+        e.motivo = 'começo do dia em horário variado';
+      }
+      return { ...e };
+    });
+    if (Date.now() < (r.liberadoEm || 0)) return { aguardar: r.liberadoEm - Date.now(), motivo: `${r.motivo || 'ritmo variado'} (volta às ${horaMin(r.liberadoEm)})` };
+  }
   const estado = await estadoEvolution(c);
   if (estado !== 'open') return { aguardar: 5 * 60000, motivo: `chip de disparos ${estado === 'sem_config' ? 'não configurado' : 'desconectado'}` };
   ultimoEnvioMassa = Date.now();
   try {
-    await waSend(c, numero, texto, mediaUrl);
+    // "digitando..." for a few seconds, a bit longer for longer texts.
+    const digitando = ritmo.ativo ? Math.round(rand(1500, 4000) + Math.min(String(texto).length * 25, 4000)) : 0;
+    await waSend(c, numero, texto, mediaUrl, digitando);
     falhasSeguidas = 0;
+    if (ritmo.ativo) {
+      await store.withDb((db) => {
+        const e = db.automacoes.ritmoEstado;
+        e.enviadosBloco = (e.enviadosBloco || 0) + 1;
+        if (!e.tamanhoBloco) e.tamanhoBloco = Math.round(rand(ritmo.blocoMin, ritmo.blocoMax));
+        if (e.enviadosBloco >= e.tamanhoBloco) {
+          e.liberadoEm = Date.now() + rand(ritmo.pausaMin, ritmo.pausaMax) * 60000;
+          e.motivo = `pausa depois de ${e.enviadosBloco} mensagens`;
+          e.enviadosBloco = 0;
+          e.tamanhoBloco = Math.round(rand(ritmo.blocoMin, ritmo.blocoMax));
+        } else {
+          e.liberadoEm = Date.now() + proximoIntervaloMs();
+          e.motivo = 'intervalo variado';
+        }
+      });
+    }
     return { ok: true };
   } catch (err) {
     const erro = apiError(err);
@@ -494,7 +575,7 @@ async function processDisparos(st) {
     const quando = Math.max(Date.parse(d.agendadoPara) || 0, Date.parse(d.proximoEnvioEm || 0) || 0);
     if (quando > agora) { next = Math.min(next, quando); continue; }
     if (!dentroDaJanela(cfg)) { next = Math.min(next, agora + 5 * 60000); continue; }
-    if ((st.enviosDia[hoje] || 0) >= cfg.limiteDiario) { next = Math.min(next, agora + 30 * 60000); continue; }
+    if ((st.enviosDia[hoje] || 0) >= limiteDoDia(cfg.limiteDiario, hoje)) { next = Math.min(next, agora + 30 * 60000); continue; }
 
     const item = (d.fila || []).find((f) => f.status === 'pendente');
     if (!item) {
@@ -577,6 +658,13 @@ function parseLista(raw) {
   return out;
 }
 
+// Random order: never the list's own order (alphabetical, by purchase...).
+function embaralhar(lista) {
+  const a = [...lista];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 function montarPublico(db, st, { origem, evento, lista }) {
   const map = new Map();
   const add = (numero, nome) => {
@@ -648,9 +736,12 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
       evo: {
         estado: ['inicio', 'disparos', 'config'].includes(aba) ? await estadoEvolution(st.config.whatsapp) : '',
         pausa: (db.automacoes || {}).pausaMassa || null,
+        ritmoEstado: (db.automacoes || {}).ritmoEstado || null,
+        limiteHoje: limiteDoDia(st.config.whatsapp.limiteDiario),
         linkOficial: linkOficial(),
       },
       central: require('./centralBot').resumo(db),
+      ademicon: { leads: require('./ademicon').leads(db).slice(0, 50), INTERESSES: require('./ademicon').INTERESSES, consultor: require('./ademicon').numeroConsultor() },
       varredura: require('./varreduraWa').getVarredura(db),
       filaCfg: require('./waFila').getConfig(db),
       contatosLista: contatosLista.slice(0, 300),
@@ -748,6 +839,14 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
     back(res, String(req.body.aba || 'disparos').replace(/[^a-z]/g, ''), 'Envios em massa liberados.');
   });
 
+  app.post('/admin/automacoes/ritmo', requireAdminAuth, async (req, res) => {
+    const b = req.body;
+    await mutate((st, db) => {
+      rawConfig(db).whatsapp.ritmo = ritmoConfig({ ativo: b.ativo === 'on', blocoMin: b.blocoMin, blocoMax: b.blocoMax, pausaMin: b.pausaMin, pausaMax: b.pausaMax });
+    });
+    back(res, 'disparos', 'Ritmo salvo.');
+  });
+
   // ---- regras ----
   app.post('/admin/automacoes/regras', requireAdminAuth, async (req, res) => {
     const b = req.body;
@@ -804,11 +903,11 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
     const mensagem = clean(b.mensagem, 4000);
     if (!mensagem) return res.redirect(`/admin/automacoes?aba=disparos&erro=${encodeURIComponent('Escreva a mensagem do disparo.')}`);
     const origem = ['lista', 'compradores', 'contatos', 'todos'].includes(b.origem) ? b.origem : 'lista';
-    const intervaloMin = Math.max(60, Math.min(3600, parseInt(b.intervaloMin, 10) || 60));
-    const intervaloMax = Math.max(intervaloMin, Math.min(3600, parseInt(b.intervaloMax, 10) || 120));
+    const intervaloMin = Math.max(60, Math.min(3600, parseInt(b.intervaloMin, 10) || 90));
+    const intervaloMax = Math.max(intervaloMin, Math.min(3600, parseInt(b.intervaloMax, 10) || 240));
     const agendadoPara = b.agendadoPara ? parseDatetimeLocalAsBrasilia(b.agendadoPara) : nowIso();
     const result = await mutate((st, db) => {
-      const fila = montarPublico(db, st, { origem, evento: b.evento, lista: b.lista }).map((c) => ({ ...c, status: 'pendente' }));
+      const fila = embaralhar(montarPublico(db, st, { origem, evento: b.evento, lista: b.lista })).map((c) => ({ ...c, status: 'pendente' }));
       if (!fila.length) return { erro: 'Nenhum contato com WhatsApp válido nesse público.' };
       st.disparos.unshift({
         id: crypto.randomUUID(),
@@ -905,7 +1004,7 @@ module.exports = {
   // shared with the WhatsApp sweep (src/varreduraWa.js)
   getState, waRequest, waText, apiError, renderText, firstName, telefoneDoLid, pareceLid,
   // shared bulk-send gate (src/waFila.js)
-  envioEmMassa, rodapeOficialTexto, MIN_GAP_MS,
+  envioEmMassa, rodapeOficialTexto, MIN_GAP_MS, limiteDoDia, embaralhar,
   // exported for tests
   _internals: { matchesRule, findRule, parseLista, renderText, dentroDaJanela, norm },
 };
