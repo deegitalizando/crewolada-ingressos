@@ -75,7 +75,7 @@ function getState(db) {
 // values the admin saved (db.automacoes.config, changed by the config routes) persist.
 function saveState(db, state) {
   const raw = (db.automacoes && db.automacoes.config) || {};
-  db.automacoes = { ...state, config: raw };
+  db.automacoes = { ...(db.automacoes || {}), ...state, config: raw }; // keeps pausaMassa
 }
 
 function rawConfig(db) {
@@ -196,6 +196,113 @@ const wa = {
 async function waSend(c, number, text, mediaUrl) {
   if (mediaUrl) return wa.sendMedia(c, number, mediaUrl, text);
   return wa.sendText(c, number, text);
+}
+
+// ---------------------------------------------------------------------------
+// Chip de disparos (Evolution API)
+//
+// The official number (Meta Cloud API) answers people; mass sends go out through
+// a separate chip connected here by QR Code. Everything that sends in bulk over
+// Evolution (the "Disparos" tab and the /admin/mensagens queue) passes through
+// `envioEmMassa`, which enforces, for all of them together:
+//   - the chip must be connected ("open"); otherwise nothing is sent nor marked
+//     as failed: the queue just waits for the chip to come back;
+//   - at least MIN_GAP_MS between any two bulk messages, even when two queues
+//     are running at the same time;
+//   - after MAX_FALHAS_SEGUIDAS failures in a row, every bulk send pauses itself
+//     (a chip being blocked shows up exactly like this).
+// ---------------------------------------------------------------------------
+
+const MIN_GAP_MS = 60000;
+const MAX_FALHAS_SEGUIDAS = 3;
+let ultimoEnvioMassa = 0;
+let falhasSeguidas = 0;
+let estadoCache = { em: 0, estado: '' };
+
+async function estadoEvolution(c, { fresco = false } = {}) {
+  if (!c.evolutionUrl || !c.apiKey || !c.instancia) return 'sem_config';
+  if (!fresco && Date.now() - estadoCache.em < 60000 && estadoCache.inst === c.instancia) return estadoCache.estado;
+  let estado;
+  try {
+    const r = await wa.state(c);
+    estado = (r.instance && r.instance.state) || r.state || 'desconhecido';
+  } catch (err) {
+    estado = err.response && err.response.status === 404 ? 'inexistente' : 'erro';
+  }
+  estadoCache = { em: Date.now(), estado, inst: c.instancia };
+  return estado;
+}
+
+// Number of the official WhatsApp (Meta), where replies to a mass send should go.
+function linkOficial() {
+  const n = normalizePhone(onlyDigits(process.env.BUSINESS_WHATSAPP_NUMBER || '2139557816'));
+  return `https://wa.me/${n}`;
+}
+const rodapeOficialTexto = () => `\n\nDúvidas? Fale com a Crew no nosso WhatsApp oficial: ${linkOficial()}`;
+
+/**
+ * One bulk message through the chip. Returns:
+ *   { ok: true }                      sent
+ *   { ok: false, erro }               failed (counts towards the auto-pause)
+ *   { aguardar: ms, motivo }          not sent and not a failure: try again later
+ */
+async function envioEmMassa(numero, texto, mediaUrl) {
+  const c = getState(store.load()).config.whatsapp;
+  const pausa = (store.load().automacoes || {}).pausaMassa;
+  if (pausa) return { aguardar: 5 * 60000, motivo: `pausado: ${pausa.motivo}` };
+  const espera = ultimoEnvioMassa + MIN_GAP_MS - Date.now();
+  if (espera > 0) return { aguardar: espera, motivo: 'intervalo mínimo' };
+  const estado = await estadoEvolution(c);
+  if (estado !== 'open') return { aguardar: 5 * 60000, motivo: `chip de disparos ${estado === 'sem_config' ? 'não configurado' : 'desconectado'}` };
+  ultimoEnvioMassa = Date.now();
+  try {
+    await waSend(c, numero, texto, mediaUrl);
+    falhasSeguidas = 0;
+    return { ok: true };
+  } catch (err) {
+    const erro = apiError(err);
+    falhasSeguidas += 1;
+    estadoCache.em = 0; // check the connection again before the next one
+    if (falhasSeguidas >= MAX_FALHAS_SEGUIDAS) {
+      await pausarMassa(`${falhasSeguidas} falhas seguidas (última: ${erro.slice(0, 120)})`);
+    }
+    return { ok: false, erro };
+  }
+}
+
+async function pausarMassa(motivo) {
+  await store.withDb((db) => {
+    db.automacoes = db.automacoes || {};
+    db.automacoes.pausaMassa = { motivo, em: nowIso() };
+  });
+  console.warn(`[automacoes] envios em massa pausados: ${motivo}`);
+}
+
+async function liberarMassa() {
+  falhasSeguidas = 0;
+  estadoCache.em = 0;
+  await store.withDb((db) => { if (db.automacoes) delete db.automacoes.pausaMassa; });
+}
+
+// Creates the instance when it doesn't exist yet and returns its QR Code.
+async function qrEvolution(c, webhookUrl) {
+  let r;
+  try {
+    r = await waRequest(c, 'get', 'instance/connect');
+  } catch (err) {
+    if (!(err.response && err.response.status === 404)) throw err;
+    const { data } = await axios.post(`${c.evolutionUrl}/instance/create`, {
+      instanceName: c.instancia,
+      qrcode: true,
+      integration: 'WHATSAPP-BAILEYS',
+      rejectCall: true,
+      groupsIgnore: true,
+      webhook: { url: webhookUrl, enabled: true, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] },
+    }, { headers: { apikey: c.apiKey }, timeout: 30000 });
+    r = data.qrcode || data;
+  }
+  estadoCache.em = 0;
+  return { base64: r.base64 || '', pairingCode: r.pairingCode || '', estado: r.instance && r.instance.state };
 }
 
 // WhatsApp's new addressing (@lid) hides the phone: a chat can arrive as
@@ -404,18 +511,22 @@ async function processDisparos(st) {
       status = 'descadastrado';
     } else {
       let texto = renderText(d.mensagem, { nome: item.nome || '', primeiroNome: firstName(item.nome) });
+      if (d.rodapeOficial) texto += rodapeOficialTexto();
       if (d.rodapeSair) texto += '\n\n_Para não receber mais, responda SAIR._';
-      try {
-        await waSend(cfg, item.numero, texto, d.midiaUrl);
-      } catch (err) {
-        status = 'falha';
-        erro = apiError(err);
+      const r = await envioEmMassa(item.numero, texto, d.midiaUrl);
+      if (r.aguardar) {
+        // Not sent, not a failure: the chip is offline, paused or it is too soon.
+        if (d.aviso !== r.motivo) await mutate((s) => { const x = s.disparos.find((y) => y.id === d.id); if (x) x.aviso = r.motivo; });
+        next = Math.min(next, Date.now() + r.aguardar);
+        break; // one bulk message at a time, for every send together
       }
+      if (!r.ok) { status = 'falha'; erro = r.erro; }
     }
     const espera = randInt(d.intervaloMin, d.intervaloMax) * 1000;
     await mutate((s) => {
       const x = s.disparos.find((y) => y.id === d.id);
       if (!x) return;
+      delete x.aviso;
       const f = (x.fila || []).find((y) => y.numero === item.numero && y.status === 'pendente');
       if (f) { f.status = status; f.em = nowIso(); if (erro) f.erro = erro; }
       if (x.status === 'agendado') { x.status = 'enviando'; x.iniciadoEm = nowIso(); }
@@ -427,6 +538,7 @@ async function processDisparos(st) {
       if (status === 'falha') pushLog(s, { canal: 'whatsapp', tipo: 'disparo', regra: x.nome, contato: item.numero, nome: item.nome, ok: false, erro });
     });
     next = Math.min(next, Date.now() + espera);
+    if (status !== 'descadastrado') break; // the next disparo waits its turn
   }
   return next;
 }
@@ -533,6 +645,11 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
         contatosWa: contatosLista.filter((c) => c.canal === 'whatsapp').length,
       },
       editar,
+      evo: {
+        estado: ['inicio', 'disparos', 'config'].includes(aba) ? await estadoEvolution(st.config.whatsapp) : '',
+        pausa: (db.automacoes || {}).pausaMassa || null,
+        linkOficial: linkOficial(),
+      },
       central: require('./centralBot').resumo(db),
       varredura: require('./varreduraWa').getVarredura(db),
       filaCfg: require('./waFila').getConfig(db),
@@ -594,6 +711,43 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
     }
   });
 
+  // ---- chip de disparos (Evolution): QR Code, estado, pausa geral ----
+  app.get('/admin/automacoes/evolution/estado', requireAdminAuth, async (req, res) => {
+    const c = getState(store.load()).config.whatsapp;
+    res.json({ estado: await estadoEvolution(c, { fresco: true }), instancia: c.instancia });
+  });
+
+  app.post('/admin/automacoes/evolution/qr', requireAdminAuth, async (req, res) => {
+    const c = getState(store.load()).config.whatsapp;
+    if (!c.evolutionUrl || !c.apiKey || !c.instancia) return res.status(400).json({ error: 'Preencha e salve URL, API key e instância da Evolution primeiro.' });
+    try {
+      const estado = await estadoEvolution(c, { fresco: true });
+      if (estado === 'open') return res.json({ estado: 'open' });
+      const webhookUrl = `${baseUrl()}/api/webhooks/whatsapp?token=${c.webhookToken}`;
+      res.json(await qrEvolution(c, webhookUrl));
+    } catch (err) {
+      res.status(400).json({ error: apiError(err) });
+    }
+  });
+
+  app.post('/admin/automacoes/evolution/desconectar', requireAdminAuth, async (req, res) => {
+    const c = getState(store.load()).config.whatsapp;
+    try {
+      await waRequest(c, 'delete', 'instance/logout');
+      estadoCache.em = 0;
+      back(res, 'config', 'Chip de disparos desconectado.');
+    } catch (err) {
+      res.redirect(`/admin/automacoes?aba=config&erro=${encodeURIComponent(`Não consegui desconectar: ${apiError(err)}`)}`);
+    }
+  });
+
+  app.post('/admin/automacoes/evolution/liberar', requireAdminAuth, async (req, res) => {
+    await liberarMassa();
+    wake();
+    try { require('./waFila').acordar(); } catch (e) { /* queue not loaded */ }
+    back(res, String(req.body.aba || 'disparos').replace(/[^a-z]/g, ''), 'Envios em massa liberados.');
+  });
+
   // ---- regras ----
   app.post('/admin/automacoes/regras', requireAdminAuth, async (req, res) => {
     const b = req.body;
@@ -650,8 +804,8 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
     const mensagem = clean(b.mensagem, 4000);
     if (!mensagem) return res.redirect(`/admin/automacoes?aba=disparos&erro=${encodeURIComponent('Escreva a mensagem do disparo.')}`);
     const origem = ['lista', 'compradores', 'contatos', 'todos'].includes(b.origem) ? b.origem : 'lista';
-    const intervaloMin = Math.max(10, Math.min(3600, parseInt(b.intervaloMin, 10) || 25));
-    const intervaloMax = Math.max(intervaloMin, Math.min(3600, parseInt(b.intervaloMax, 10) || 60));
+    const intervaloMin = Math.max(60, Math.min(3600, parseInt(b.intervaloMin, 10) || 60));
+    const intervaloMax = Math.max(intervaloMin, Math.min(3600, parseInt(b.intervaloMax, 10) || 120));
     const agendadoPara = b.agendadoPara ? parseDatetimeLocalAsBrasilia(b.agendadoPara) : nowIso();
     const result = await mutate((st, db) => {
       const fila = montarPublico(db, st, { origem, evento: b.evento, lista: b.lista }).map((c) => ({ ...c, status: 'pendente' }));
@@ -664,6 +818,7 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
         origem,
         evento: origem === 'compradores' || origem === 'todos' ? clean(b.evento, 60) : '',
         rodapeSair: b.rodapeSair === 'on',
+        rodapeOficial: b.rodapeOficial === 'on',
         intervaloMin,
         intervaloMax,
         agendadoPara,
@@ -749,6 +904,8 @@ module.exports = {
   startAutomacoesScheduler,
   // shared with the WhatsApp sweep (src/varreduraWa.js)
   getState, waRequest, waText, apiError, renderText, firstName, telefoneDoLid, pareceLid,
+  // shared bulk-send gate (src/waFila.js)
+  envioEmMassa, rodapeOficialTexto, MIN_GAP_MS,
   // exported for tests
   _internals: { matchesRule, findRule, parseLista, renderText, dentroDaJanela, norm },
 };

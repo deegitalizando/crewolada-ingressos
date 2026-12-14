@@ -54,7 +54,7 @@ const { registerComprovanteRoutes, buildAdminWhatsappReceiptLink, sendReceiptNot
 const { isValidCpf } = require('./cpf');
 const participantesRegra = require('./participantes');
 const { buildTicketPdf } = require('./pdf');
-const { sendBroadcast, notifyOrderApproved, normalizePhone } = require('./n8n');
+const { notifyOrderApproved, normalizePhone } = require('./n8n');
 const {
   criarPedidoMusica, aprovarPedidoMusica, marcarMusicaPronta, posEntregaMusica, buscarPedidoPorCodigo, codigoCurto,
   registerMusicaPersonalizadaRoutes, validarLetraCrista, PRECO: PRECO_MUSICA,
@@ -1243,18 +1243,11 @@ app.post('/admin/logout', (req, res) => {
   res.redirect('/admin');
 });
 
-app.post('/api/admin/broadcast', requireAdminAuth, async (req, res) => {
-  const mensagem = String(req.body.mensagem || '').trim();
-  if (!mensagem) {
-    return res.status(400).json({ error: 'Mensagem vazia.' });
-  }
-  try {
-    await sendBroadcast(mensagem);
-    return res.json({ ok: true });
-  } catch (err) {
-    console.error('Erro ao disparar broadcast:', err.message);
-    return res.status(500).json({ error: 'Nao foi possivel enviar. Confira a configuracao do n8n.' });
-  }
+// The old "send to everyone" button fired the whole list at once through n8n,
+// which is what gets a number banned. Mass sends now only go through the
+// protected queue in /admin/automacoes (Disparos), one at a time.
+app.post('/api/admin/broadcast', requireAdminAuth, (req, res) => {
+  res.status(410).json({ error: 'Esse envio foi desativado. Use Automações > Disparos WhatsApp (envio protegido, um por vez).' });
 });
 
 app.post('/api/admin/pedidos/:id/reenviar', requireAdminAuth, async (req, res) => {
