@@ -61,6 +61,20 @@ const declaracoes = [
       required: ['resumo'],
     },
   },
+  {
+    name: 'indicar_consultor',
+    description: 'Indica o cliente ao consultor parceiro da Ademicon (consórcio de imóvel, de veículo e investimentos), que vai chamar a pessoa no WhatsApp. Use SÓ depois que o cliente mostrou interesse de verdade E disse que topa ser chamado pelo consultor. Uma vez por interesse.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        interesse: { type: 'STRING', enum: ['imovel', 'veiculo', 'investimento', 'outro'], description: 'O que a pessoa quer: imovel (casa/apartamento/terreno), veiculo (carro/moto), investimento (guardar/investir dinheiro, planejamento), outro.' },
+        resumo: { type: 'STRING', description: 'Resumo para o consultor, em 1-3 frases: o que a pessoa quer, prazo, faixa de valor ou detalhes que ela contou (só o que ela disse).' },
+        nome: { type: 'STRING', description: 'Nome da pessoa, se ela disse ou se aparece no perfil. Opcional.' },
+        melhor_horario: { type: 'STRING', description: 'Melhor horário para o consultor chamar, se a pessoa disse. Opcional.' },
+      },
+      required: ['interesse', 'resumo'],
+    },
+  },
 ];
 
 // Every order of the person, matched by any of the given keys. `via` says which key found it.
@@ -162,6 +176,15 @@ function criarExecutor(ctx) {
     if (nome === 'chamar_equipe') {
       if (ctx.avisarEquipe) await ctx.avisarEquipe(String(args.resumo || '').slice(0, 1000));
       return { ok: true, observacao: 'A equipe foi avisada e vai continuar o atendimento por esta conversa. Diga isso ao cliente.' };
+    }
+    if (nome === 'indicar_consultor') {
+      return require('./ademicon').indicar({
+        contato: ctx.contato,
+        nome: String(args.nome || ctx.nomeContato || '').slice(0, 80),
+        interesse: String(args.interesse || ''),
+        resumo: args.resumo,
+        melhorHorario: args.melhor_horario,
+      });
     }
     return { erro: `ferramenta desconhecida: ${nome}` };
   };

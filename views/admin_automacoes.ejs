@@ -473,6 +473,15 @@
               <button type="submit">Salvar Davi</button>
             </form>
           </div>
+          <div id="ademicon" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)">
+            <p style="margin:0 0 6px"><strong>Leads Ademicon</strong> · <%= ademicon.leads.length %> indicado(s) · consultor: +<%= ademicon.consultor %></p>
+            <p class="hint" style="margin-top:0">Quando alguém mostra interesse em imóvel, veículo ou investimento e topa ser chamado, o Davi manda o número e o interesse para o WhatsApp do consultor (pelo chip da Evolution; se falhar, pelo oficial).</p>
+            <% if (ademicon.leads.length) { %>
+              <div class="table-wrap"><table class="log"><tbody>
+                <% ademicon.leads.forEach((l) => { %><tr><td><%= fmt(l.em) %></td><td><%= l.nome %> <a href="https://wa.me/<%= l.numero %>" target="_blank" style="color:var(--accent)">+<%= l.numero %></a></td><td><%= ademicon.INTERESSES[l.interesse] || l.interesse %></td><td class="msg"><%= l.resumo %></td><td><%= l.status === 'enviado' ? '✅ avisado' : '❌ ' + l.erro %></td></tr><% }) %>
+              </tbody></table></div>
+            <% } %>
+          </div>
           <% if (mw.temToken && mw.wabaId) { %>
             <form method="POST" action="/admin/automacoes/meta/webhook" style="margin-top:8px"><button class="btn-secondary">Religar webhook da Crewolada na Meta</button></form>
           <% } %>

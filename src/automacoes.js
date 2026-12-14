@@ -741,6 +741,7 @@ function registerAutomacoesRoutes(app, { requireAdminAuth, eventInfo, parseDatet
         linkOficial: linkOficial(),
       },
       central: require('./centralBot').resumo(db),
+      ademicon: { leads: require('./ademicon').leads(db).slice(0, 50), INTERESSES: require('./ademicon').INTERESSES, consultor: require('./ademicon').numeroConsultor() },
       varredura: require('./varreduraWa').getVarredura(db),
       filaCfg: require('./waFila').getConfig(db),
       contatosLista: contatosLista.slice(0, 300),
