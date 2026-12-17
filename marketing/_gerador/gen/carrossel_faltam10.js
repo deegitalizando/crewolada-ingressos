@@ -5,7 +5,7 @@ const path = require('path');
 const { CSS, NOISE } = require('./base');
 
 const OUT = process.env.OUT;
-const W = 1080, H = 1350, N = { faq: 6, lote: 1, sabia: 4 }[process.env.PIECE];
+const W = 1080, H = 1350, N = { faq: 6, lote: 1, sabia: 4, ultimos: 1 }[process.env.PIECE];
 
 const bgph = (n, pos = 'center', extra = '') => `<div class="bgph" style="background-image:url(foto${n}.jpg);background-position:${pos};${extra}"></div><div class="duo"></div><div class="shade"></div>`;
 const print = (src, x, y, w, r, cap = '') => `<div class="print" style="left:${x}px;top:${y}px;width:${w}px;transform:rotate(${r}deg)"><img src="${src}">${cap ? `<div class="cap">${cap}</div>` : ''}</div>`;
@@ -118,6 +118,17 @@ sabia: [
     <div class="t a" style="left:90px;top:960px;font-size:130px">TE VEJO LÁ?</div>
     <div class="t serif" style="left:90px;right:90px;top:1110px;font-size:50px">Comenta <span class="up">INGRESSO</span> que te envio o link.</div>
     ${hud(4, 'CREWOLADA — PRÉ-RÉVEILLON', 'VEM PRA CREW!', 'CREWOLADA.COM')}`],
+],
+ultimos: [
+  ['01_ultimos_ingressos_lote2.png', 'ink', `
+    ${fullc('prereveillon2016_039', '50% 50%')}
+    <div class="t lab" style="left:90px;top:150px">FALTAM 2 DIAS · SÁB 19.12</div>
+    <div class="t a" style="left:90px;top:520px;font-size:200px">ÚLTIMOS</div>
+    <div class="t a" style="left:90px;top:700px;font-size:200px">INGRESSOS</div>
+    <div class="stamp" style="left:110px;top:900px;font-size:130px">LOTE 2 · R$ 25</div>
+    <div class="t a" style="left:90px;top:1080px;font-size:70px">DEPOIS VIRA <span class="mus">R$ 30</span> E NÃO VOLTA.</div>
+    <div class="t serif" style="left:90px;right:90px;top:1160px;font-size:44px">crewolada.com · ou comenta <span class="up">INGRESSO</span></div>
+    ${hud(1)}`],
 ],
 };
 const slides = PIECES[process.env.PIECE];
