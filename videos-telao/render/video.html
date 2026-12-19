@@ -34,11 +34,11 @@ const DJS = {
 const params = new URLSearchParams(location.search);
 const DJ = DJS[params.get('dj') || 'marcio'];
 const W = 1920, H = 1080, FPS = 30;
-const DUR = params.get('dj') === 'merch' ? 53.2 : 61.2;
+const DUR = params.get('dj') === 'merch' ? 57.8 : 65.8;
 // início de cada cena (segundos)
 const MERCH = (params.get('dj') === 'merch');
-const S = MERCH ? { montage: 3, verse: 7.4, sponsors: 10.4, ademicon: 17.4, crew: 30.4, deeg: 37.4, end: 50.4 }
-                : { montage: 3, hero: 7.4, verse: 15.4, sponsors: 18.4, ademicon: 25.4, crew: 38.4, deeg: 45.4, end: 58.4 };
+const S = MERCH ? { montage: 3, verse: 7.4, sponsors: 10.4, ademicon: 17.4, crew: 34.0, deeg: 41.0, end: 55.0 }
+                : { montage: 3, hero: 7.4, verse: 15.4, sponsors: 18.4, ademicon: 25.4, crew: 42.0, deeg: 49.0, end: 63.0 };
 const BPM = 96, BEAT = 60 / BPM;
 const YELLOW = '#f5b324', MAGENTA = '#ff1f8e', CYAN = '#1e9bff';
 const PHOTO_LIST = [...new Set([...DJ.montage, ...DJ.verse, DJ.hero])];
@@ -508,7 +508,8 @@ function sceneDeeg(t) {
   ctx.fillText('BORA RESOLVER', 470, 500);
   ctx.font = '120px Anton'; const w = ctx.measureText('ISSO?').width;
   ctx.fillStyle = LIME; ctx.fillRect(470 - w / 2 - 30, 560, w + 60, 135); ctx.fillStyle = '#000'; ctx.fillText('ISSO?', 470, 632);
-  ctx.font = '46px Elite'; ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillText('fale com a Deegitalizando', 470, 790);
+  ctx.font = '38px Elite'; ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ['A Deegitalizando é uma agência', 'de marketing digital que ajuda', 'empresas a aumentarem suas vendas.'].forEach((ln, j) => ctx.fillText(ln, 470, 770 + j * 52));
   ctx.restore();
   tape(t, 1030, 0, LIME, '#000', 'DEEGITALIZANDO.COM  •  @DEESOUEU', 170, easeOut(prog(t, T1, T1 + 0.4)), 64);
   SP.qrRects = [];
@@ -518,33 +519,104 @@ function sceneDeeg(t) {
 }
 
 // ---------- Vídeo de merchan (sem DJ) ----------
+// Dores -> a Ademicon pode ajudar. Ilustrações desenhadas em linha (unidades: largura 100).
+const ICONS = {
+  casa: ['M-40 30 L-40 -5 L0 -38 L40 -5 L40 30 Z', 'M-50 3 L0 -45 L50 3', 'M-8 30 L-8 8 L8 8 L8 30', 'M-30 -2 L-16 -2 L-16 12 L-30 12 Z', 'M16 -2 L30 -2 L30 12 L16 12 Z', 'M20 -26 L20 -40 L30 -40 L30 -17', 'M-60 30 L60 30'],
+  carro: ['M-48 12 L-48 0 Q-46 -6 -36 -8 L-22 -10 L-10 -24 Q-6 -27 0 -27 L20 -27 Q26 -27 30 -22 L38 -10 Q48 -8 49 0 L49 12 Z', 'M-18 -10 L-8 -22 L8 -22 L8 -10 Z', 'M12 -10 L12 -22 L21 -22 L32 -10 Z', 'M-28 12 m-10 0 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0', 'M30 12 m-10 0 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0', 'M-62 24 L62 24'],
+  moto: ['M-32 15 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0', 'M32 15 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0', 'M-32 15 L-10 -5 L14 -5 L32 15', 'M-20 -11 L6 -11', 'M2 -12 Q10 -22 20 -8', 'M32 15 L22 -18 L31 -24', 'M-6 -3 L10 -3 L10 10 L-6 10 Z', 'M-62 33 L62 33'],
+  cifrao: ['M0 -40 L0 40', 'M22 -22 Q22 -32 0 -32 Q-22 -32 -22 -16 Q-22 -2 0 0 Q22 2 22 16 Q22 32 0 32 Q-22 32 -22 22', 'M-45 -45 L45 -45 L45 45 L-45 45 Z'],
+};
+const ICON_PATHS = {};
+function drawIcon(name, cx, cy, w, p, color) {
+  if (!ICON_PATHS[name]) ICON_PATHS[name] = ICONS[name].map(d => new Path2D(d));
+  ctx.save(); ctx.translate(cx, cy); const s = w / 100; ctx.scale(s, s);
+  ctx.strokeStyle = color; ctx.lineWidth = 3.2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.setLineDash([400, 400]); ctx.lineDashOffset = 400 * (1 - clamp(p));
+  ICON_PATHS[name].forEach(path => ctx.stroke(path));
+  ctx.restore();
+}
 const ADEM_RED = '#e3261f';
-const ADEM_LINES = [['PROGRAME SUA', 'CASA', 'CASA'], ['PROGRAME SEU', 'CARRO', 'CARRO'], ['PROGRAME SUA', 'MOTO', 'MOTO'], ['INVISTA COM', 'CARTAS DE CRÉDITO', 'CRÉDITO']];
+const ADEM_DORES = [
+  { icon: 'casa', a: 'CANSOU DE', b: 'PAGAR ALUGUEL?', sol: 'PROGRAME SUA CASA PRÓPRIA' },
+  { icon: 'carro', a: 'AINDA DEPENDE', b: 'DE UBER E ÔNIBUS?', sol: 'PROGRAME SEU CARRO' },
+  { icon: 'moto', a: 'PERDE HORAS', b: 'NO TRÂNSITO?', sol: 'PROGRAME SUA MOTO' },
+  { icon: 'cifrao', a: 'DINHEIRO PARADO', b: 'RENDENDO POUCO?', sol: 'INVISTA COM CARTAS DE CRÉDITO' },
+];
+const ADEM_PD = 1.7, ADEM_RAP = 2.0, ADEM_META = 1.6;
 function sceneAdemicon(t) {
-  const T0 = S.ademicon, lt = t - T0, PD = 1.3, NL = ADEM_LINES.length * PD;
+  const T0 = S.ademicon, lt = t - T0, ND = ADEM_DORES.length * ADEM_PD;
   const tile = SPONSORS[0].img;
-  if (lt < NL) {
-    const i = Math.floor(lt / PD), li = lt - i * PD, [a, b, big] = ADEM_LINES[i];
+  if (lt < ND) {
+    const i = Math.floor(lt / ADEM_PD), li = lt - i * ADEM_PD, d = ADEM_DORES[i];
     ctx.fillStyle = i % 2 ? '#0a0a0b' : ADEM_RED; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.globalAlpha = 0.18; ctx.font = '420px Anton'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; const bw = ctx.measureText(big + ' ').width, lk = li / PD;
-    for (let row = 0; row < 3; row++) { const off = (row % 2 ? -1 : 1) * lk * 300 - bw - row * 200;
-      for (let xx = off; xx < W + bw; xx += bw) ctx.strokeText(big + ' ', xx, 170 + row * 370); }
+    // ilustração
+    const ik = easeOut(prog(li, 0, 0.7));
+    ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(500, 470, 330 * easeOut(prog(li, 0, 0.3)), 0, 7); ctx.fill(); ctx.restore();
+    drawIcon(d.icon, 500, 470, 560, ik, '#fff');
+    // dor
+    const k1 = prog(li, 0.05, 0.2), k2 = prog(li, 0.2, 0.36);
+    ctx.save(); ctx.translate(1290, 380); ctx.rotate(-0.03);
+    if (k1 > 0) { ctx.save(); const s = lerp(1.8, 1, easeOut(k1)); ctx.scale(s, s); ctx.globalAlpha = k1; outlinedText(d.a, 0, 0, 150, null, '#fff', 0); ctx.restore(); }
+    if (k2 > 0) { ctx.save(); ctx.translate(0, 170); const s = lerp(1.8, 1, easeOut(k2)); ctx.scale(s, s); ctx.globalAlpha = k2;
+      ctx.font = '150px Anton'; let fs = 150; while (ctx.measureText(d.b).width > 1000) { fs -= 4; ctx.font = `${fs}px Anton`; }
+      const w = ctx.measureText(d.b).width + 60;
+      ctx.fillStyle = YELLOW; ctx.fillRect(-w / 2, -fs * 0.55, w, fs * 1.1); outlinedText(d.b, 0, 6, fs, null, '#000', 0); ctx.restore(); }
     ctx.restore();
-    drawCentered(tile, W - 170, 170, 220, 0, 0.95);
-    const k1 = prog(li, 0, 0.16), k2 = prog(li, 0.2, 0.36);
-    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-0.04);
-    if (k1 > 0) { ctx.save(); ctx.translate(0, -110); const s = lerp(2, 1, easeOut(k1)); ctx.scale(s, s); ctx.globalAlpha = k1; outlinedText(a, 0, 0, 200, null, '#fff', 0); ctx.restore(); }
-    if (k2 > 0) { ctx.save(); ctx.translate(0, 120); const s = lerp(2, 1, easeOut(k2)); ctx.scale(s, s); ctx.globalAlpha = k2;
-      ctx.font = '200px Anton'; const w = ctx.measureText(b).width + 80;
-      ctx.fillStyle = i % 2 ? ADEM_RED : '#0a0a0b'; ctx.fillRect(-w / 2, -105, w, 210); outlinedText(b, 0, 8, 200, null, '#fff', 0); ctx.restore(); }
+    // solução
+    const k3 = easeOut(prog(li, 0.75, 1.0));
+    if (k3 > 0) {
+      ctx.save(); ctx.translate(lerp(W, 0, k3), 0);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 800, W, 170);
+      ctx.drawImage(tile, 60, 815, 140, 140);
+      ctx.font = '44px Bebas'; ctx.fillStyle = ADEM_RED; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '4px';
+      ctx.fillText('A ADEMICON PODE TE AJUDAR', 240, 845); ctx.letterSpacing = '0px';
+      ctx.font = '84px Anton'; ctx.fillStyle = '#000'; ctx.fillText(d.sol + '  →', 240, 920);
+      ctx.restore();
+    }
+    flash(t, T0 + i * ADEM_PD, 0.12);
+    return;
+  }
+  if (lt < ND + ADEM_RAP) { // confiança
+    const T1 = T0 + ND, l2 = t - T1;
+    ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+    const k0 = easeOut(prog(l2, 0, 0.3));
+    ctx.save(); ctx.globalAlpha = k0;
+    ctx.font = '64px Bebas'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '10px';
+    ctx.fillText('CONFIANÇA DE GIGANTE', W / 2, 150); ctx.letterSpacing = '0px';
+    drawCentered(R.ademWhite, W / 2, 300, 210, 0, 1);
     ctx.restore();
-    flash(t, T0 + i * PD, 0.12);
+    const items = [['PATROCINADORA', 'DO FLAMENGO', ADEM_RED, '#fff'], ['JÁ PATROCINOU O', 'BIG BROTHER BRASIL', YELLOW, '#000']];
+    items.forEach(([a, b, bgc, fg], j) => {
+      const k = prog(l2, 0.25 + j * 0.3, 0.45 + j * 0.3); if (k <= 0) return;
+      ctx.save(); ctx.translate(W / 2 + (j ? 370 : -370), 650); ctx.rotate(j ? 0.03 : -0.03); const s = lerp(1.8, 1, easeOut(k)); ctx.scale(s, s); ctx.globalAlpha = k;
+      ctx.fillStyle = bgc; ctx.fillRect(-320, -150, 640, 300);
+      outlinedText(a, 0, -55, 72, null, fg, 0, 'center', 'Bebas');
+      let fs = 96; ctx.font = `${fs}px Anton`; while (ctx.measureText(b).width > 580) { fs -= 3; ctx.font = `${fs}px Anton`; }
+      outlinedText(b, 0, 40, fs, null, fg, 0);
+      ctx.restore();
+    });
+    flash(t, T1, 0.15, ADEM_RED);
+    return;
+  }
+  if (lt < ND + ADEM_RAP + ADEM_META) { // gatilho 2027
+    const T2 = T0 + ND + ADEM_RAP, l3 = t - T2;
+    ctx.fillStyle = ADEM_RED; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+    const k1 = prog(l3, 0, 0.25), k2 = prog(l3, 0.25, 0.5), k3 = prog(l3, 0.45, 0.7);
+    ctx.save(); ctx.translate(W / 2, 250); ctx.globalAlpha = k1; ctx.scale(lerp(1.6, 1, easeOut(k1)), lerp(1.6, 1, easeOut(k1)));
+    outlinedText('COMECE', 0, 0, 130, null, '#fff', 0); ctx.restore();
+    if (k2 > 0) { ctx.save(); ctx.translate(W / 2, 470); ctx.rotate(-0.04); const s2 = lerp(2.2, 1, easeOut(k2)); ctx.scale(s2, s2); ctx.globalAlpha = k2;
+      ctx.fillStyle = '#000'; ctx.fillRect(-330, -150, 660, 300); outlinedText('2027', 0, 10, 280, null, YELLOW, 0); ctx.restore(); }
+    if (k3 > 0) { ctx.save(); ctx.globalAlpha = k3; ctx.translate(0, lerp(40, 0, easeOut(k3)));
+      outlinedText('COLOCANDO SEUS PLANOS', W / 2, 735, 110, null, '#fff', 0);
+      outlinedText('EM PRÁTICA!', W / 2, 860, 110, null, '#fff', 0); ctx.restore(); }
+    flash(t, T2, 0.15);
     return;
   }
   // tela de QR: simulação gratuita pelo WhatsApp + Instagrams para tirar dúvidas
-  const T1 = T0 + NL;
+  const T1 = T0 + ND + ADEM_RAP + ADEM_META;
   ctx.fillStyle = '#120404'; ctx.fillRect(0, 0, W, H);
   const p = R.photos[DJ.hero]; if (p) { ctx.save(); ctx.globalAlpha = 0.4; drawCover(p.blur, 1.2, 0, 0); ctx.restore(); }
   ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.7; ctx.fillStyle = ADEM_RED; ctx.fillRect(0, 0, W, H); ctx.restore();
@@ -559,7 +631,7 @@ function sceneAdemicon(t) {
   ctx.font = '44px Bebas'; ctx.fillStyle = YELLOW; ctx.letterSpacing = '4px';
   ctx.fillText('CASA • CARRO • MOTO • CARTAS DE CRÉDITO • CAMPO GRANDE RJ', 254, 160); ctx.letterSpacing = '0px';
   ctx.restore();
-  tape(t, 1040, 0, '#000', '#fff', 'FAÇA UMA SIMULAÇÃO GRATUITA, SEM COMPROMISSO  •  TIRE SUAS DÚVIDAS SOBRE CONSÓRCIO', 170, easeOut(prog(t, T1, T1 + 0.4)), 60);
+  tape(t, 1040, 0, '#000', '#fff', 'COMECE 2027 COLOCANDO SEUS PLANOS EM PRÁTICA  •  SIMULAÇÃO GRATUITA, SEM COMPROMISSO  •  TIRE SUAS DÚVIDAS SOBRE CONSÓRCIO', 170, easeOut(prog(t, T1, T1 + 0.4)), 60);
   SP.qrRects = [];
   const cards = [
     { title: ['SIMULAÇÃO GRATUITA', 'SEM COMPROMISSO'], qrImg: R.wppQR, handle: '(21) 3927-0784', icon: 'wpp' },
@@ -634,6 +706,7 @@ window.ready = (async () => {
   R.deegQR = await LQ('deeg_site'); R.deesoueuQR = await LQ('ig_dee');
   R.crewColor = await loadImg('../assets/logos/crewolada.png');
   R.deeg = await loadImg('../assets/logos/deegitalizando.png');
+  R.ademWhite = await loadImg('../assets/logos/ademicon_white.png');
   R.wppQR = await LQ('ademicon_wpp'); R.diegoQR = await LQ('ig_diegocarreiro1'); R.queziaQR = await LQ('ig_queziacassiano');
   R.alianceColor = await loadImg('../assets/logos/aliance_color.png');
   render(Number(params.get('t') || 8.6));
