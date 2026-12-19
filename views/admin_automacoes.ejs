@@ -475,10 +475,10 @@
           </div>
           <div id="ademicon" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)">
             <p style="margin:0 0 6px"><strong>Leads Ademicon</strong> · <%= ademicon.leads.length %> indicado(s) · consultor: +<%= ademicon.consultor %></p>
-            <p class="hint" style="margin-top:0">Quando alguém mostra interesse em imóvel, veículo ou investimento e topa ser chamado, o Davi manda o número e o interesse para o WhatsApp do consultor (pelo chip da Evolution; se falhar, pelo oficial).</p>
+            <p class="hint" style="margin-top:0">Quando alguém mostra interesse em imóvel, veículo ou investimento e topa ser chamado, o Davi manda o número e o interesse para o WhatsApp do consultor (pelo chip da Evolution; se falhar, pelo oficial). Quem se inscreve na página <a href="/ademicon" target="_blank" style="color:var(--accent)">/ademicon</a> (evento) também aparece aqui, marcado como formulário. <a href="/admin/ademicon/leads.csv" style="color:var(--accent)">Baixar todos os leads (CSV)</a></p>
             <% if (ademicon.leads.length) { %>
               <div class="table-wrap"><table class="log"><tbody>
-                <% ademicon.leads.forEach((l) => { %><tr><td><%= fmt(l.em) %></td><td><%= l.nome %> <a href="https://wa.me/<%= l.numero %>" target="_blank" style="color:var(--accent)">+<%= l.numero %></a></td><td><%= ademicon.INTERESSES[l.interesse] || l.interesse %></td><td class="msg"><%= l.resumo %></td><td><%= l.status === 'enviado' ? '✅ avisado' : '❌ ' + l.erro %></td></tr><% }) %>
+                <% ademicon.leads.forEach((l) => { %><tr><td><%= fmt(l.em) %></td><td><%= l.nome %> <a href="https://wa.me/<%= l.numero %>" target="_blank" style="color:var(--accent)">+<%= l.numero %></a></td><td><%= ademicon.INTERESSES[l.interesse] || l.interesse %></td><td class="msg"><%= l.resumo %></td><td><%= l.status === 'enviado' ? '✅ avisado' : l.status === 'formulario' ? '📝 formulário' : '❌ ' + l.erro %></td></tr><% }) %>
               </tbody></table></div>
             <% } %>
           </div>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Crewolada + Ademicon - concorra a <%= premio %></title>
+  <%- include('partials/head') %>
+  <meta property="og:title" content="Crewolada + Ademicon" />
+  <meta property="og:description" content="Faça sua inscrição e concorra a <%= premio %>." />
+  <meta property="og:image" content="/img/logo.jpg" />
+  <style>
+    .ade h2 { margin: 0 0 6px; }
+    .parceria { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin: 0 0 10px; }
+    .parceria b { color: var(--accent); }
+    .ade .intro { margin: 0 0 18px; color: var(--text-dim); font-size: 15px; line-height: 1.55; }
+    .premio { display: flex; gap: 12px; align-items: center; padding: 14px 16px; margin: 0 0 18px; background: rgba(244, 185, 66, 0.1); border: 1px solid var(--accent); border-radius: 12px; }
+    .premio .i { font-size: 28px; line-height: 1; }
+    .premio small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+    .premio strong { display: block; font-size: 17px; color: var(--accent); }
+    fieldset.objetivos { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
+    fieldset.objetivos legend { font-size: 14px; font-weight: 700; margin-bottom: 8px; padding: 0; }
+    .op { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; cursor: pointer; font-size: 15px; transition: border-color .15s, background .15s; }
+    .op input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .op .ic { font-size: 24px; line-height: 1; }
+    .op:has(input:checked) { border-color: var(--accent); background: rgba(244, 185, 66, 0.1); }
+    .op:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .check { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
+    .check input { width: auto; padding: 0; margin-top: 3px; flex: none; }
+    .hp { position: absolute; left: -9999px; top: -9999px; height: 0; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.brand || eventInfo.name %>" />
+    </header>
+
+    <main class="card ade">
+      <p class="parceria"><span><%= eventInfo.brand || 'Crewolada' %></span> + <b>Ademicon</b></p>
+      <h2>Faça sua inscrição e concorra!</h2>
+      <div class="premio"><span class="i">🎁</span><div><small>Sorteio</small><strong><%= premio %></strong></div></div>
+      <p class="intro">Preencha seus dados, conte pra gente qual é o seu objetivo hoje e receba na hora o seu <strong>número da sorte</strong>.</p>
+
+      <% if (errors && errors.length) { %>
+        <div class="alert"><% errors.forEach(function(e) { %><div><%= e %></div><% }) %></div>
+      <% } %>
+
+      <form action="/ademicon" method="POST" class="form" autocomplete="on">
+        <div class="hp" aria-hidden="true"><label>Não preencha este campo <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
+
+        <label>Nome completo
+          <input type="text" name="nome" required maxlength="80" autocomplete="name" value="<%= v.nome || '' %>" />
+        </label>
+        <label>Telefone / WhatsApp (com DDD)
+          <input type="tel" name="whatsapp" required maxlength="20" autocomplete="tel-national" inputmode="tel" placeholder="(21) 99999-9999" value="<%= v.whatsapp || '' %>" />
+        </label>
+        <label>E-mail
+          <input type="email" name="email" required maxlength="120" autocomplete="email" inputmode="email" value="<%= v.email || '' %>" />
+        </label>
+
+        <fieldset class="objetivos">
+          <legend>Qual seria o seu objetivo hoje?</legend>
+          <% objetivos.forEach(function(o) { %>
+            <label class="op">
+              <input type="radio" name="objetivo" value="<%= o.id %>" required <%= v.objetivo === o.id ? 'checked' : '' %> />
+              <span class="ic"><%= o.icone %></span><span><%= o.label %></span>
+            </label>
+          <% }) %>
+        </fieldset>
+
+        <label class="check">
+          <input type="checkbox" name="consent" value="1" required <%= v.consent ? 'checked' : '' %> />
+          <span>Autorizo a <%= eventInfo.brand || 'Crewolada' %> e um consultor parceiro da Ademicon a entrarem em contato comigo por WhatsApp, telefone ou e-mail para apresentar opções de consórcio. Se eu ganhar o sorteio, meu primeiro nome e meu número podem ser divulgados.</span>
+        </label>
+
+        <button type="submit">Quero meu número da sorte</button>
+      </form>
+      <p class="hint">Cada pessoa recebe um número (um por WhatsApp/e-mail).</p>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-links">
+        <a href="/">Página inicial</a>
+        <a href="/politica-de-privacidade">Política de privacidade</a>
+      </div>
+    </footer>
+  </div>
+  <script>
+    (function () {
+      var el = document.querySelector('input[name="whatsapp"]');
+      if (!el) return;
+      el.addEventListener('input', function () {
+        var d = el.value.replace(/\D/g, '').slice(0, 11);
+        if (d.length > 6) el.value = '(' + d.slice(0, 2) + ') ' + d.slice(2, d.length - 4) + '-' + d.slice(-4);
+        else if (d.length > 2) el.value = '(' + d.slice(0, 2) + ') ' + d.slice(2);
+        else el.value = d;
+      });
+    })();
+  </script>
+</body>
+</html>

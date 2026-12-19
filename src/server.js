@@ -1804,6 +1804,7 @@ registerEventosRoutes(app, {
 registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
+require('./ademicon').registerAdemiconRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerMusicaPersonalizadaRoutes(app, { eventInfo });
 waFila.registerWaFilaRoutes(app, { requireAdminAuth });
 const emailCampanha = require('./emailCampanha');
