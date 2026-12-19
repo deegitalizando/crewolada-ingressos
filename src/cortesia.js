@@ -39,12 +39,34 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
 
   // ---- guest-facing ----
 
+  // Each invite can be filled in one person at a time: the guest saves a
+  // ticket as soon as that person's data is ready and comes back to the same
+  // link for the rest. The link only counts as used once every slot is taken.
+  const filledOrders = (db, link) => (link.orderIds || []).map((id) => db.orders[id]).filter(Boolean);
+  const isPersonBlank = (p) => !['name', 'email', 'phone', 'cpf'].some((k) => String((p && p[k]) || '').trim());
+  const maskEmail = (email) => String(email || '').replace(/^(.)[^@]*(@.*)$/, '$1***$2');
+
+  function renderForm(res, db, link, extra = {}) {
+    const filled = filledOrders(db, link).map((o) => ({ name: o.buyerName, emailMasked: maskEmail(o.buyerEmail) }));
+    return res.render('cortesia_form', {
+      ...localsFor(link),
+      state: 'form',
+      link,
+      filled,
+      remaining: Math.max(0, link.quantity - filled.length),
+      people: [],
+      error: null,
+      saved: [],
+      ...extra,
+    });
+  }
+
   app.get('/c/:token', (req, res) => {
     const db = store.load();
     const link = (db.courtesyLinks || {})[req.params.token];
     if (!link) return res.status(404).render('cortesia_form', { ...pageLocals, state: 'invalid' });
     if (link.usedAt) return res.render('cortesia_form', { ...localsFor(link), state: 'used', link });
-    res.render('cortesia_form', { ...localsFor(link), state: 'form', link, people: [], error: null });
+    renderForm(res, db, link);
   });
 
   app.post('/c/:token', async (req, res) => {
@@ -54,26 +76,32 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
     if (!link) return res.status(404).render('cortesia_form', { ...pageLocals, state: 'invalid' });
     if (link.usedAt) return res.render('cortesia_form', { ...localsFor(link), state: 'used', link });
 
+    const remaining = Math.max(0, link.quantity - filledOrders(db, link).length);
     const submitted = Array.isArray(req.body.people) ? req.body.people : Object.values(req.body.people || {});
-    const rawPeople = Array.from({ length: link.quantity }, (_, i) => submitted[i] || {});
+    const rawPeople = Array.from({ length: remaining }, (_, i) => submitted[i] || {});
+    const firstNumber = link.quantity - remaining + 1;
+
+    // "slot" = the save button of one person; without it every filled-in person is saved.
+    const slot = parseInt(req.body.slot, 10);
+    const targets = Number.isInteger(slot) && slot >= 0 && slot < remaining
+      ? [slot]
+      : rawPeople.map((p, i) => (isPersonBlank(p) ? -1 : i)).filter((i) => i >= 0);
+
+    const fail = (msg) => res.status(400).render('cortesia_form', {
+      ...localsFor(link), state: 'form', link,
+      filled: filledOrders(db, link).map((o) => ({ name: o.buyerName, emailMasked: maskEmail(o.buyerEmail) })),
+      remaining, people: rawPeople, error: msg, saved: [],
+    });
+
+    if (targets.length === 0) return fail('Preencha os dados de pelo menos uma pessoa para salvar.');
 
     const people = [];
-    for (let i = 0; i < rawPeople.length; i += 1) {
+    for (const i of targets) {
       const result = validatePerson(rawPeople[i]);
-      if (result.error) {
-        return res.status(400).render('cortesia_form', {
-          ...localsFor(link),
-          state: 'form',
-          link,
-          people: rawPeople,
-          error: `Pessoa ${i + 1}: ${result.error}`,
-        });
-      }
+      if (result.error) return fail(`Pessoa ${firstNumber + i}: ${result.error}`);
       people.push(result.person);
     }
 
-    // Claim the link atomically so a double-click or two devices can't
-    // register the same invite twice.
     const now = new Date().toISOString();
     const orders = people.map((p) => ({
       id: crypto.randomUUID(),
@@ -97,20 +125,30 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
       updatedAt: now,
     }));
 
+    // Claim the slots atomically so a double-click or two devices can't
+    // register more people than the invite allows.
     const claimed = await store.withDb((d) => {
       const current = (d.courtesyLinks || {})[token];
-      if (!current || current.usedAt) return false;
-      current.usedAt = now;
-      current.orderIds = orders.map((o) => o.id);
+      if (!current || current.usedAt) return 'used';
+      current.orderIds = current.orderIds || [];
+      if (current.orderIds.length + orders.length > current.quantity) return 'full';
       orders.forEach((o) => {
         d.orders[o.id] = o;
+        current.orderIds.push(o.id);
       });
-      return true;
+      if (current.orderIds.length >= current.quantity) current.usedAt = now;
+      return 'ok';
     });
 
-    if (!claimed) {
-      const fresh = (store.load().courtesyLinks || {})[token];
-      return res.render('cortesia_form', { ...localsFor(fresh || link), state: 'used', link: fresh || link });
+    if (claimed !== 'ok') {
+      const freshDb = store.load();
+      const fresh = (freshDb.courtesyLinks || {})[token];
+      if (!fresh || fresh.usedAt) {
+        return res.render('cortesia_form', { ...localsFor(fresh || link), state: 'used', link: fresh || link });
+      }
+      return renderForm(res, freshDb, fresh, {
+        error: 'Outra pessoa salvou ingressos deste convite agora ha pouco. Confira quantas vagas restam e tente de novo.',
+      });
     }
 
     try {
@@ -123,7 +161,14 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
 
     const after = store.load();
     const tickets = orders.flatMap((o) => Object.values(after.tickets).filter((t) => t.orderId === o.id));
-    res.render('cortesia_done', { ...localsFor(link), people, tickets });
+    const updated = after.courtesyLinks[token];
+    if (updated.usedAt) return res.render('cortesia_done', { ...localsFor(link), people, tickets });
+
+    // Still slots left: keep whatever the guest typed for the people not saved yet.
+    const savedSet = new Set(targets);
+    const leftover = rawPeople.filter((_, i) => !savedSet.has(i));
+    const saved = tickets.map((t, i) => ({ code: t.code, name: (people[i] || {}).name || '' }));
+    return renderForm(res, after, updated, { people: leftover, saved });
   });
 
   // ---- admin ----
@@ -137,6 +182,7 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
         url: linkUrl(l.token),
         createdAtLabel: formatDatetimeBrasiliaDisplay(l.createdAt),
         usedAtLabel: l.usedAt ? formatDatetimeBrasiliaDisplay(l.usedAt) : '',
+        filledCount: (l.orderIds || []).length,
         eventName: eventOf(l).name,
         people: (l.orderIds || []).map((id) => db.orders[id]).filter(Boolean),
       }));
@@ -173,9 +219,9 @@ function registerCortesiaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
   app.post('/admin/cortesias/:token/excluir', requireAdminAuth, async (req, res) => {
     await store.withDb((d) => {
       const link = (d.courtesyLinks || {})[req.params.token];
-      // Only unused links can be removed — once tickets exist they must
-      // never be invalidated.
-      if (link && !link.usedAt) delete d.courtesyLinks[req.params.token];
+      // Only links with no tickets yet can be removed — once tickets exist
+      // (even part of the invite) they must never be invalidated.
+      if (link && !link.usedAt && !(link.orderIds || []).length) delete d.courtesyLinks[req.params.token];
     });
     res.redirect('/admin/cortesias');
   });
