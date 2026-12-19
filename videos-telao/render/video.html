@@ -7,6 +7,7 @@
   @font-face { font-family: 'Anton'; src: url(../assets/fonts/anton.woff2); }
   @font-face { font-family: 'Bebas'; src: url(../assets/fonts/bebas.woff2); }
   @font-face { font-family: 'Marker'; src: url(../assets/fonts/marker.woff2); }
+  @font-face { font-family: 'Elite'; src: url(../assets/fonts/elite.woff2); }
   html, body { margin: 0; background: #000; overflow: hidden; }
   canvas { display: block; }
 </style>
@@ -19,18 +20,25 @@
 // Configuração de cada DJ
 // ------------------------------------------------------------------
 const DJS = {
-  marcio:  { logo: 'marcio.png',   accent: '#1e9bff', accent2: '#ff1f8e', logoW: 1250, endW: 700, hero: 'pista1',
+  merch:   { ig: '@festacrewolada', logo: 'crewolada_white.png', accent: '#f5b324', accent2: '#ff1f8e', logoW: 700, endW: 500, hero: 'pista1',
+             montage: ['passinho','dj_afro','roda','blackpower','djarms','danca4','pista_rosa'], verse: ['multidao','palco_bw'] },
+  marcio:  { ig: '@djmarciocosta1', logo: 'marcio.png',   accent: '#1e9bff', accent2: '#ff1f8e', logoW: 1250, endW: 700, hero: 'pista1',
              montage: ['passinho','dj_afro','roda','blackpower','djarms','danca4','pista_rosa'], verse: ['multidao','mc'] },
-  manocris:{ logo: 'manocris.png', accent: '#ff2a2a', accent2: '#f5b324', logoW: 700,  endW: 440, hero: 'pista_grande',
+  manocris:{ ig: '@manocrisdj', logo: 'manocris.png', accent: '#ff2a2a', accent2: '#f5b324', logoW: 700,  endW: 440, hero: 'pista_grande',
              montage: ['roda','dj_funky','danca5','guitarra','passinho','danca2','pista1'], verse: ['pista2','palco_bw'] },
-  blayd:   { logo: 'blayd.png',    accent: '#7b5cff', accent2: '#1e9bff', logoW: 820,  endW: 560, hero: 'palco3',
+  blayd:   { ig: '@willian.tavares82', logo: 'blayd.png',    accent: '#7b5cff', accent2: '#1e9bff', logoW: 820,  endW: 560, hero: 'palco3',
              montage: ['danca4','dj_laptop','blackpower','roda','palco2','danca1','pista2'], verse: ['pista_rosa','mc'] },
-  dee:     { logo: 'dee.png',      accent: '#f5b324', accent2: '#ff1f8e', logoW: 880,  endW: 580, hero: 'bangu',
+  dee:     { ig: '@deesoueu', logo: 'dee.png',      accent: '#f5b324', accent2: '#ff1f8e', logoW: 880,  endW: 580, hero: 'bangu',
              montage: ['passinho','dee_decks','danca3','blackpower','dj_dreads','roda','pista_rosa'], verse: ['multidao','palco_bw'] },
 };
 const params = new URLSearchParams(location.search);
 const DJ = DJS[params.get('dj') || 'marcio'];
-const W = 1920, H = 1080, DUR = 27, FPS = 30;
+const W = 1920, H = 1080, FPS = 30;
+const DUR = params.get('dj') === 'merch' ? 53.2 : 61.2;
+// início de cada cena (segundos)
+const MERCH = (params.get('dj') === 'merch');
+const S = MERCH ? { montage: 3, verse: 7.4, sponsors: 10.4, ademicon: 17.4, crew: 30.4, deeg: 37.4, end: 50.4 }
+                : { montage: 3, hero: 7.4, verse: 15.4, sponsors: 18.4, ademicon: 25.4, crew: 38.4, deeg: 45.4, end: 58.4 };
 const BPM = 96, BEAT = 60 / BPM;
 const YELLOW = '#f5b324', MAGENTA = '#ff1f8e', CYAN = '#1e9bff';
 const PHOTO_LIST = [...new Set([...DJ.montage, ...DJ.verse, DJ.hero])];
@@ -93,7 +101,8 @@ function filtered(img, filter, scale = 1) {
 // ------------------------------------------------------------------
 const R = {};
 async function setup() {
-  await document.fonts.load('100px Anton'); await document.fonts.load('100px Bebas'); await document.fonts.load('100px Marker');
+  await document.fonts.load('100px Anton'); await document.fonts.load('100px Bebas');
+  await document.fonts.load('100px Marker'); await document.fonts.load('100px Elite');
   const L = n => loadImg('../assets/logos/' + n);
   R.logo = await L(DJ.logo);
   R.sticker = await L('crewolada_sticker.png');
@@ -313,7 +322,7 @@ function sceneIntro(t) { // 0 – 3s
 }
 
 function sceneMontage(t) { // 3 – 7.4s
-  const T0 = 3, cuts = DJ.montage, cd = BEAT;
+  const T0 = S.montage, cuts = DJ.montage, cd = BEAT;
   const i = Math.min(cuts.length - 1, Math.floor((t - T0) / cd));
   const colors = [DJ.accent, YELLOW, MAGENTA, CYAN, DJ.accent2, YELLOW, DJ.accent];
   photoScene(cuts[i], T0 + i * cd, cd, t, colors[i], 1.12, 1.24, i % 2 ? -1 : 1, i % 2 === 0);
@@ -338,7 +347,8 @@ function sceneMontage(t) { // 3 – 7.4s
 }
 
 function sceneHero(t) { // 7.4 – 14.2s
-  const T0 = 7.4, lt = t - T0;
+  const T0 = S.hero, lt = t - T0;
+  const mv = easeInOut(prog(t, T0 + 2.2, T0 + 2.9)), cx = lerp(W / 2, 720, mv), ls = lerp(1, 0.78, mv);
   const p = R.photos[DJ.hero];
   if (p) drawCover(p.blur, 1.15 + lt * 0.01, 0, 0);
   else { ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H); }
@@ -346,19 +356,19 @@ function sceneHero(t) { // 7.4 – 14.2s
   ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
   const bp = beatPulse(t);
   // brilho
-  const g = ctx.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, 800);
+  const g = ctx.createRadialGradient(cx, H / 2, 100, cx, H / 2, 800);
   g.addColorStop(0, DJ.accent + '66'); g.addColorStop(1, DJ.accent + '00');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   // splatter atrás do vinil
   const sk = easeOut(prog(t, T0 + 0.2, T0 + 0.5));
-  if (sk > 0) { ctx.save(); ctx.translate(W / 2, H / 2 + 20); ctx.rotate(0.3 + lt * 0.02); ctx.globalAlpha = 0.95;
+  if (sk > 0) { ctx.save(); ctx.translate(cx, H / 2 + 20); ctx.rotate(0.3 + lt * 0.02); ctx.globalAlpha = 0.95;
     const ss = 1500 * (0.6 + 0.4 * sk); ctx.drawImage(R.splatters[0], -ss / 2, -ss / 2, ss, ss); ctx.restore(); }
   // vinil girando
   const vk = easeOut(prog(t, T0, T0 + 0.7));
-  ctx.save(); ctx.translate(W / 2, H / 2 + 20); ctx.rotate(t * 3.5); const vs = 820 * vk * (1 + bp * 0.02);
+  ctx.save(); ctx.translate(cx, H / 2 + 20); ctx.rotate(t * 3.5); const vs = 820 * vk * ls * (1 + bp * 0.02);
   ctx.drawImage(R.vinyl, -vs / 2, -vs / 2, vs, vs); ctx.restore();
   // escurece o centro para a logo respirar
-  const g2 = ctx.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, 520);
+  const g2 = ctx.createRadialGradient(cx, H / 2, 50, cx, H / 2, 520);
   g2.addColorStop(0, 'rgba(0,0,0,0.45)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
   halftone(0.12);
@@ -370,7 +380,7 @@ function sceneHero(t) { // 7.4 – 14.2s
   if (lk > 0) {
     const sc = backOut(lk) * (1 + bp * 0.035);
     const gl = Math.max(1 - prog(t, T0 + 0.3, T0 + 1.1), (Math.sin(t * 3.7) > 0.985 ? 0.6 : 0));
-    djLogo(W / 2, H / 2 + 10, DJ.logoW * sc, t, gl);
+    djLogo(cx, H / 2 + 10, DJ.logoW * sc * ls, t, gl);
   }
   // marcadores
   const mk = easeOut(prog(t, T0 + 1, T0 + 1.4));
@@ -380,12 +390,20 @@ function sceneHero(t) { // 7.4 – 14.2s
   // logo crewolada no canto e apoio
   drawCentered(R.crewWhite, 160, H - 170, 210, 0, mk);
   vignette(0.45);
-  spBug(ctx, t, W - 230, H - 140, mk);
+  spBug(ctx, t, 480, H - 130, mk);
+  // QR do Instagram do DJ
+  const qk = prog(t, T0 + 2.6, T0 + 3.1);
+  if (qk > 0) {
+    ctx.save(); ctx.globalAlpha = easeOut(qk); ctx.translate(1555, 205); ctx.rotate(-0.04);
+    ctx.fillStyle = '#000'; ctx.fillRect(-190, -40, 380, 80);
+    outlinedText('SIGA O DJ  ↓', 0, 4, 58, null, '#fff', 0, 'center', 'Anton'); ctx.restore();
+    spCard(ctx, { title: [{ marcio: 'MARCIO NACULLA', manocris: 'MANO CRIS DJ', blayd: 'DJ BLAYD', dee: 'DJ DEE' }[params.get('dj') || 'marcio']], qrImg: R.djQR, handle: DJ.ig }, 1555, 600, qk, DJ.accent, 440, 680);
+  }
   flash(t, T0, 0.25, DJ.accent);
 }
 
 function sceneVerse(t) { // 14.2 – 17.2s
-  const T0 = 14.2, lt = t - T0;
+  const T0 = S.verse, lt = t - T0;
   const name = lt < 1.5 ? DJ.verse[0] : DJ.verse[1];
   photoScene(name, lt < 1.5 ? T0 : T0 + 1.5, 1.5, t, lt < 1.5 ? MAGENTA : DJ.accent, 1.06, 1.16, 1);
   halftone(0.2); vignette(0.7);
@@ -407,7 +425,7 @@ function sceneVerse(t) { // 14.2 – 17.2s
 }
 
 function sceneSponsors(t) { // 17.2 – 24.2s
-  const T0 = 17.2;
+  const T0 = S.sponsors;
   ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
   const p = R.photos[DJ.hero];
   if (p) { ctx.save(); ctx.globalAlpha = 0.55; drawCover(p.blur, 1.2, 0, 0); ctx.restore(); }
@@ -419,8 +437,156 @@ function sceneSponsors(t) { // 17.2 – 24.2s
   flash(t, T0, 0.2, DJ.accent);
 }
 
+function sceneCrew(t) { // Crewolada: seguir + levar para o seu evento
+  const T0 = S.crew;
+  ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
+  const p = R.photos[DJ.montage[6]] || R.photos[DJ.hero];
+  if (p) { ctx.save(); ctx.globalAlpha = 0.5; drawCover(p.blur, 1.2, 0, 0); ctx.restore(); }
+  ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.6; ctx.fillStyle = YELLOW; ctx.fillRect(0, 0, W, H); ctx.restore();
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  const sk = easeOut(prog(t, T0, T0 + 0.3));
+  ctx.save(); ctx.translate(420, 470); ctx.rotate(-0.2); ctx.globalAlpha = 0.95; const ss = 1100 * (0.6 + 0.4 * sk);
+  ctx.drawImage(R.splatters[1], -ss / 2, -ss / 2, ss, ss); ctx.restore();
+  vignette(0.5);
+  const k1 = prog(t, T0 + 0.1, T0 + 0.6);
+  if (k1 > 0) drawCentered(R.sticker, 420, 440, 600 * backOut(k1), -0.05 + Math.sin(t * 2) * 0.02);
+  const k2 = easeOut(prog(t, T0 + 0.5, T0 + 0.8));
+  ctx.save(); ctx.globalAlpha = k2; ctx.translate(420, 860); ctx.rotate(-0.04);
+  ctx.fillStyle = '#000'; ctx.fillRect(-330, -70, 660, 140);
+  outlinedText('BORA PRA CREW!', 0, 6, 100, null, YELLOW, 0); ctx.restore();
+  tape(t, 1030, 0, '#000', '#fff', 'SIGA @FESTACREWOLADA  •  LEVE A CREWOLADA PARA SEU EVENTO', 170, easeOut(prog(t, T0, T0 + 0.4)), 64);
+  SP.qrRects = [];
+  spCard(ctx, { img: R.crewColor, qrImg: R.crewQR, handle: '@festacrewolada' }, 1110, 500, prog(t, T0 + 0.3, T0 + 0.8), MAGENTA, 480, 760);
+  spCard(ctx, { title: ['LEVE A CREWOLADA', 'PARA SEU EVENTO'], qrImg: R.conviteQR, handle: 'crewolada.com/contato', icon: 'web' }, 1640, 500, prog(t, T0 + 0.5, T0 + 1.0), CYAN, 480, 760);
+  flash(t, T0, 0.2, YELLOW);
+}
+
+// Deegitalizando: dores (sem falar do serviço) + QR do site e do Instagram
+const LIME = '#c6ff00';
+const DORES = [
+  ['Seu cliente chamou no WhatsApp', 'e ficou sem resposta?'],
+  ['Quem te procura no Google', 'não encontra você?'],
+  ['Posta todo dia', 'e as vendas não vêm?'],
+  ['Você perde venda', 'enquanto dorme?'],
+];
+function sceneDeeg(t) {
+  const T0 = S.deeg, lt = t - T0, PD = 1.8, NQ = DORES.length * PD;
+  ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.strokeStyle = 'rgba(198,255,0,0.07)'; ctx.lineWidth = 1;
+  for (let x = (lt * 40) % 80; x < W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.03)'; for (let y = (lt * 120) % 6; y < H; y += 6) ctx.fillRect(0, y, W, 2);
+  ctx.restore();
+  if (lt < NQ) {
+    const i = Math.floor(lt / PD), li = lt - i * PD, [a, b] = DORES[i];
+    drawCentered(R.deeg, W / 2, 110, 420, 0, 0.9);
+    const full = a.length + b.length, n = Math.floor(clamp(li / 0.9) * full);
+    const ta = a.slice(0, Math.min(n, a.length)), tb = b.slice(0, Math.max(0, n - a.length));
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = '86px Elite'; const wa = ctx.measureText(a).width;
+    ctx.fillStyle = '#fff'; ctx.fillText(ta, W / 2 - wa / 2, 440);
+    ctx.font = '104px Elite'; const wb = ctx.measureText(b).width;
+    if (tb) {
+      ctx.fillStyle = LIME; ctx.fillRect(W / 2 - wb / 2 - 30, 560, wb + 60, 140);
+      ctx.fillStyle = '#000'; ctx.fillText(tb, W / 2 - wb / 2, 634);
+    }
+    if (Math.floor(lt * 3) % 2 === 0) {
+      if (tb) { ctx.font = '104px Elite'; ctx.fillStyle = '#000'; ctx.fillRect(W / 2 - wb / 2 + ctx.measureText(tb).width + 8, 592, 20, 84); }
+      else { ctx.font = '86px Elite'; ctx.fillStyle = LIME; ctx.fillRect(W / 2 - wa / 2 + ctx.measureText(ta).width + 8, 400, 20, 80); }
+    }
+    ctx.textAlign = 'center'; ctx.font = '40px Bebas'; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.letterSpacing = '6px';
+    ctx.fillText(`0${i + 1} / 0${DORES.length}`, W / 2, 900); ctx.letterSpacing = '0px';
+    flash(t, T0 + i * PD, 0.1, LIME);
+    return;
+  }
+  const T1 = T0 + NQ;
+  const k0 = easeOut(prog(t, T1, T1 + 0.4));
+  ctx.save(); ctx.globalAlpha = k0; ctx.translate(lerp(-150, 0, k0), 0);
+  drawCentered(R.deeg, 470, 290, 760, 0);
+  ctx.font = '110px Anton'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.fillText('BORA RESOLVER', 470, 500);
+  ctx.font = '120px Anton'; const w = ctx.measureText('ISSO?').width;
+  ctx.fillStyle = LIME; ctx.fillRect(470 - w / 2 - 30, 560, w + 60, 135); ctx.fillStyle = '#000'; ctx.fillText('ISSO?', 470, 632);
+  ctx.font = '46px Elite'; ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillText('fale com a Deegitalizando', 470, 790);
+  ctx.restore();
+  tape(t, 1030, 0, LIME, '#000', 'DEEGITALIZANDO.COM  •  @DEESOUEU', 170, easeOut(prog(t, T1, T1 + 0.4)), 64);
+  SP.qrRects = [];
+  spCard(ctx, { title: ['NOSSO SITE'], qrImg: R.deegQR, handle: 'deegitalizando.com', icon: 'web' }, 1150, 500, prog(t, T1 + 0.2, T1 + 0.7), LIME, 470, 740);
+  spCard(ctx, { title: ['SIGA NO INSTA'], qrImg: R.deesoueuQR, handle: '@deesoueu' }, 1670, 500, prog(t, T1 + 0.35, T1 + 0.85), LIME, 470, 740);
+  flash(t, T1, 0.2, LIME);
+}
+
+// ---------- Vídeo de merchan (sem DJ) ----------
+const ADEM_RED = '#e3261f';
+const ADEM_LINES = [['PROGRAME SUA', 'CASA', 'CASA'], ['PROGRAME SEU', 'CARRO', 'CARRO'], ['PROGRAME SUA', 'MOTO', 'MOTO'], ['INVISTA COM', 'CARTAS DE CRÉDITO', 'CRÉDITO']];
+function sceneAdemicon(t) {
+  const T0 = S.ademicon, lt = t - T0, PD = 1.3, NL = ADEM_LINES.length * PD;
+  const tile = SPONSORS[0].img;
+  if (lt < NL) {
+    const i = Math.floor(lt / PD), li = lt - i * PD, [a, b, big] = ADEM_LINES[i];
+    ctx.fillStyle = i % 2 ? '#0a0a0b' : ADEM_RED; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = 0.18; ctx.font = '420px Anton'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; const bw = ctx.measureText(big + ' ').width, lk = li / PD;
+    for (let row = 0; row < 3; row++) { const off = (row % 2 ? -1 : 1) * lk * 300 - bw - row * 200;
+      for (let xx = off; xx < W + bw; xx += bw) ctx.strokeText(big + ' ', xx, 170 + row * 370); }
+    ctx.restore();
+    drawCentered(tile, W - 170, 170, 220, 0, 0.95);
+    const k1 = prog(li, 0, 0.16), k2 = prog(li, 0.2, 0.36);
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-0.04);
+    if (k1 > 0) { ctx.save(); ctx.translate(0, -110); const s = lerp(2, 1, easeOut(k1)); ctx.scale(s, s); ctx.globalAlpha = k1; outlinedText(a, 0, 0, 200, null, '#fff', 0); ctx.restore(); }
+    if (k2 > 0) { ctx.save(); ctx.translate(0, 120); const s = lerp(2, 1, easeOut(k2)); ctx.scale(s, s); ctx.globalAlpha = k2;
+      ctx.font = '200px Anton'; const w = ctx.measureText(b).width + 80;
+      ctx.fillStyle = i % 2 ? ADEM_RED : '#0a0a0b'; ctx.fillRect(-w / 2, -105, w, 210); outlinedText(b, 0, 8, 200, null, '#fff', 0); ctx.restore(); }
+    ctx.restore();
+    flash(t, T0 + i * PD, 0.12);
+    return;
+  }
+  // tela de QR: simulação gratuita pelo WhatsApp + Instagrams para tirar dúvidas
+  const T1 = T0 + NL;
+  ctx.fillStyle = '#120404'; ctx.fillRect(0, 0, W, H);
+  const p = R.photos[DJ.hero]; if (p) { ctx.save(); ctx.globalAlpha = 0.4; drawCover(p.blur, 1.2, 0, 0); ctx.restore(); }
+  ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.7; ctx.fillStyle = ADEM_RED; ctx.fillRect(0, 0, W, H); ctx.restore();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  vignette(0.5);
+  const k0 = easeOut(prog(t, T1, T1 + 0.35));
+  ctx.save(); ctx.globalAlpha = k0;
+  drawCentered(tile, 140, 110, 150, 0);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '84px Anton'; ctx.fillStyle = '#fff';
+  ctx.fillText('CONSÓRCIO ADEMICON', 250, 92);
+  ctx.font = '44px Bebas'; ctx.fillStyle = YELLOW; ctx.letterSpacing = '4px';
+  ctx.fillText('CASA • CARRO • MOTO • CARTAS DE CRÉDITO • CAMPO GRANDE RJ', 254, 160); ctx.letterSpacing = '0px';
+  ctx.restore();
+  tape(t, 1040, 0, '#000', '#fff', 'FAÇA UMA SIMULAÇÃO GRATUITA, SEM COMPROMISSO  •  TIRE SUAS DÚVIDAS SOBRE CONSÓRCIO', 170, easeOut(prog(t, T1, T1 + 0.4)), 60);
+  SP.qrRects = [];
+  const cards = [
+    { title: ['SIMULAÇÃO GRATUITA', 'SEM COMPROMISSO'], qrImg: R.wppQR, handle: '(21) 3927-0784', icon: 'wpp' },
+    { title: ['TIRE SUAS', 'DÚVIDAS'], qrImg: R.diegoQR, handle: '@diegocarreiro1' },
+    { title: ['TIRE SUAS', 'DÚVIDAS'], qrImg: R.queziaQR, handle: '@queziacassiano' },
+  ];
+  cards.forEach((c, i) => spCard(ctx, c, W / 2 - 600 + i * 600, 600, prog(t, T1 + 0.25 + i * 0.15, T1 + 0.75 + i * 0.15), i ? YELLOW : '#25d366', 500, 790));
+  flash(t, T1, 0.2, ADEM_RED);
+}
+
+function sceneEndMerch(t) {
+  const T0 = S.end;
+  ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  const sk = easeOut(prog(t, T0, T0 + 0.3)), ss = 1200 * (0.7 + 0.3 * sk);
+  ctx.save(); ctx.translate(W / 2, H * 0.42); ctx.rotate(-0.2); ctx.globalAlpha = 0.85; ctx.drawImage(R.splatters[0], -ss / 2, -ss / 2, ss, ss); ctx.restore();
+  const k1 = prog(t, T0 + 0.05, T0 + 0.5);
+  if (k1 > 0) drawCentered(R.sticker, W / 2, H * 0.42, 560 * backOut(k1), 0.04 + Math.sin(t * 2) * 0.02);
+  const k3 = easeOut(prog(t, T0 + 0.6, T0 + 1.0));
+  ctx.save(); ctx.translate(0, lerp(260, 0, k3)); spStrip(ctx, W, H - 200, 200); ctx.restore();
+  tape(t, 80, -0.02, YELLOW, '#000', 'CREWOLADA  •  BLACK MUSIC CRISTÃ', 200, easeOut(prog(t, T0, T0 + 0.4)), 70);
+  const fo = prog(t, DUR - 0.35, DUR);
+  if (fo > 0) { ctx.fillStyle = `rgba(10,10,11,${fo})`; ctx.fillRect(0, 0, W, H); }
+}
+
 function sceneEnd(t) { // 24.2 – 27s
-  const T0 = 24.2;
+  const T0 = S.end;
   ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(W * 0.3, H * 0.44); ctx.rotate(-0.2); ctx.globalAlpha = 0.8;
@@ -448,13 +614,12 @@ function render(t) {
   ctx.save();
   ctx.clearRect(0, 0, W, H);
   // tremidas nos impactos
-  [0.6, 3, 7.4, 14.2, 17.25, 24.25].forEach(s => shake(t, s, 14));
-  if (t < 3) sceneIntro(t);
-  else if (t < 7.4) sceneMontage(t);
-  else if (t < 14.2) sceneHero(t);
-  else if (t < 17.2) sceneVerse(t);
-  else if (t < 24.2) sceneSponsors(t);
-  else sceneEnd(t);
+  const scenes = MERCH
+    ? [[0, sceneIntro], [S.montage, sceneMontage], [S.verse, sceneVerse], [S.sponsors, sceneSponsors], [S.ademicon, sceneAdemicon], [S.crew, sceneCrew], [S.deeg, sceneDeeg], [S.end, sceneEndMerch]]
+    : [[0, sceneIntro], [S.montage, sceneMontage], [S.hero, sceneHero], [S.verse, sceneVerse], [S.sponsors, sceneSponsors], [S.ademicon, sceneAdemicon], [S.crew, sceneCrew], [S.deeg, sceneDeeg], [S.end, sceneEnd]];
+  [0.6, S.deeg + 7.2, ...scenes.slice(1).map(s => s[0] + 0.05)].forEach(s => shake(t, s, 14));
+  let fn = scenes[0][1]; for (const [st, f] of scenes) if (t >= st) fn = f;
+  fn(t);
   ctx.restore();
   grain(t, 0.12);
   spRedrawQRs(ctx);
@@ -463,6 +628,13 @@ function render(t) {
 window.ready = (async () => {
   await setup();
   await loadSponsors();
+  const LQ = n => loadImg('../assets/qr/' + n + '.png');
+  R.djQR = await LQ('ig_' + (params.get('dj') || 'marcio'));
+  R.crewQR = await LQ('crewolada'); R.conviteQR = await LQ('crewolada_convite');
+  R.deegQR = await LQ('deeg_site'); R.deesoueuQR = await LQ('ig_dee');
+  R.crewColor = await loadImg('../assets/logos/crewolada.png');
+  R.deeg = await loadImg('../assets/logos/deegitalizando.png');
+  R.wppQR = await LQ('ademicon_wpp'); R.diegoQR = await LQ('ig_diegocarreiro1'); R.queziaQR = await LQ('ig_queziacassiano');
   R.alianceColor = await loadImg('../assets/logos/aliance_color.png');
   render(Number(params.get('t') || 8.6));
   return true;

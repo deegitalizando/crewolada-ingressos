@@ -21,6 +21,19 @@ function spFitLogo(ctx, img, cx, cy, maxW, maxH, alpha = 1) {
   ctx.save(); ctx.globalAlpha *= alpha; ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h); ctx.restore();
 }
 
+function spWppIcon(ctx, x, y, s) {
+  ctx.save(); ctx.fillStyle = '#25d366'; ctx.beginPath(); ctx.roundRect(x - s / 2, y - s / 2, s, s, s * .28); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = s * .07; ctx.beginPath(); ctx.arc(x, y - s * .02, s * .3, Math.PI * 0.75, Math.PI * 2.62); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - s * .24, y + s * .17); ctx.lineTo(x - s * .32, y + s * .34); ctx.lineTo(x - s * .12, y + s * .27); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - s * .02, s * .1, s * .14, -0.6, 0, 7); ctx.fill(); ctx.restore();
+}
+function spWebIcon(ctx, x, y, s) {
+  ctx.save(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.roundRect(x - s / 2, y - s / 2, s, s, s * .28); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = s * .06; const r = s * .3;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x, y, r * .45, r, 0, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.stroke(); ctx.restore();
+}
 function spIgIcon(ctx, x, y, s) {
   const g = ctx.createLinearGradient(x - s / 2, y + s / 2, x + s / 2, y - s / 2);
   g.addColorStop(0, '#feda75'); g.addColorStop(.35, '#fa7e1e'); g.addColorStop(.6, '#d62976'); g.addColorStop(.85, '#962fbf'); g.addColorStop(1, '#4f5bd5');
@@ -43,7 +56,12 @@ function spCard(ctx, s, cx, cy, k, accent, cw = 540, ch = 800) {
   const x0 = -cw / 2, y0 = -ch / 2;
   ctx.fillStyle = accent; ctx.fillRect(x0 + 18, y0 + 18, cw, ch);           // bloco de cor deslocado
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, 22); ctx.fill();
-  spFitLogo(ctx, s.img, 0, y0 + 108, cw - 90, 170);
+  if (s.title) {
+    ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    s.title.forEach((ln, i) => { let f = 66; ctx.font = `${f}px Anton`;
+      while (ctx.measureText(ln).width > cw - 70 && f > 30) { f -= 2; ctx.font = `${f}px Anton`; }
+      ctx.fillText(ln, 0, y0 + 75 + i * 78); });
+  } else spFitLogo(ctx, s.img, 0, y0 + 108, cw - 90, 170);
   const q = cw - 90, qy = y0 + 215;
   ctx.fillStyle = '#000'; ctx.fillRect(x0 + 40, qy - 10, cw - 80, 3);
   ctx.imageSmoothingEnabled = false; ctx.drawImage(s.qrImg, -q / 2, qy, q, q); ctx.imageSmoothingEnabled = true;
@@ -51,7 +69,7 @@ function spCard(ctx, s, cx, cy, k, accent, cw = 540, ch = 800) {
   let fs = 50; ctx.font = `${fs}px Bebas`;
   while (ctx.measureText(s.handle).width > cw - 130 && fs > 28) { fs -= 2; ctx.font = `${fs}px Bebas`; }
   const tw = ctx.measureText(s.handle).width, iy = y0 + ch - 50;
-  spIgIcon(ctx, -tw / 2 - 30, iy, 46);
+  ({ web: spWebIcon, wpp: spWppIcon }[s.icon] || spIgIcon)(ctx, -tw / 2 - 30, iy, 46);
   ctx.fillStyle = '#000'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s.handle, -tw / 2 + 4, iy + 3);
   ctx.restore();
   if (settle) SP.qrRects.push({ s, x: cx - q / 2, y: cy + qy, q });
