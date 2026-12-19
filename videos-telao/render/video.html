@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Crewolada – vídeo telão</title>
+<style>
+  @font-face { font-family: 'Anton'; src: url(../assets/fonts/anton.woff2); }
+  @font-face { font-family: 'Bebas'; src: url(../assets/fonts/bebas.woff2); }
+  @font-face { font-family: 'Marker'; src: url(../assets/fonts/marker.woff2); }
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// ------------------------------------------------------------------
+// Configuração de cada DJ
+// ------------------------------------------------------------------
+const DJS = {
+  marcio:  { logo: 'marcio.png',   accent: '#1e9bff', accent2: '#ff1f8e', logoW: 1250, endW: 700, hero: 'pista1',
+             montage: ['passinho','dj_afro','roda','blackpower','djarms','danca4','pista_rosa'], verse: ['multidao','mc'] },
+  manocris:{ logo: 'manocris.png', accent: '#ff2a2a', accent2: '#f5b324', logoW: 700,  endW: 440, hero: 'pista_grande',
+             montage: ['roda','dj_funky','danca5','guitarra','passinho','danca2','pista1'], verse: ['pista2','palco_bw'] },
+  blayd:   { logo: 'blayd.png',    accent: '#7b5cff', accent2: '#1e9bff', logoW: 820,  endW: 560, hero: 'palco3',
+             montage: ['danca4','dj_laptop','blackpower','roda','palco2','danca1','pista2'], verse: ['pista_rosa','mc'] },
+  dee:     { logo: 'dee.png',      accent: '#f5b324', accent2: '#ff1f8e', logoW: 880,  endW: 580, hero: 'bangu',
+             montage: ['passinho','dee_decks','danca3','blackpower','dj_dreads','roda','pista_rosa'], verse: ['multidao','palco_bw'] },
+};
+const params = new URLSearchParams(location.search);
+const DJ = DJS[params.get('dj') || 'marcio'];
+const W = 1920, H = 1080, DUR = 20, FPS = 30;
+const BPM = 96, BEAT = 60 / BPM;
+const YELLOW = '#f5b324', MAGENTA = '#ff1f8e', CYAN = '#1e9bff';
+const PHOTO_LIST = [...new Set([...DJ.montage, ...DJ.verse, DJ.hero])];
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+// ------------------------------------------------------------------
+// Utilidades
+// ------------------------------------------------------------------
+function rng(seed) { // mulberry32
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeIn = k => k * k * k;
+const easeInOut = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const backOut = k => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+const beatPulse = t => Math.exp(-((t % BEAT) / 0.11));
+
+function loadImg(src) {
+  return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+}
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// desenha imagem em modo "cover" com zoom/pan
+function drawCover(img, zoom = 1, panX = 0, panY = 0, alpha = 1) {
+  if (!img) return;
+  const s = Math.max(W / img.width, H / img.height) * zoom;
+  const w = img.width * s, h = img.height * s;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, (W - w) / 2 + panX, (H - h) / 2 + panY, w, h);
+  ctx.globalAlpha = 1;
+}
+function drawCentered(img, cx, cy, w, rot = 0, alpha = 1) {
+  if (!img) return;
+  const h = w * img.height / img.width;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h); ctx.restore();
+}
+function tinted(img, color) {
+  const c = makeCanvas(img.width, img.height), x = c.getContext('2d');
+  x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in';
+  x.fillStyle = color; x.fillRect(0, 0, c.width, c.height); return c;
+}
+function filtered(img, filter, scale = 1) {
+  const c = makeCanvas(Math.round(img.width * scale), Math.round(img.height * scale)), x = c.getContext('2d');
+  x.filter = filter; x.drawImage(img, 0, 0, c.width, c.height); return c;
+}
+
+// ------------------------------------------------------------------
+// Recursos pré-calculados
+// ------------------------------------------------------------------
+const R = {};
+async function setup() {
+  await document.fonts.load('100px Anton'); await document.fonts.load('100px Bebas'); await document.fonts.load('100px Marker');
+  const L = n => loadImg('../assets/logos/' + n);
+  R.logo = await L(DJ.logo);
+  R.sticker = await L('crewolada_sticker.png');
+  R.crewWhite = await L('crewolada_white.png');
+  R.aliance = await L('aliance_white.png');
+  R.logoA = tinted(R.logo, DJ.accent);
+  R.logoB = tinted(R.logo, CYAN);
+  R.logoShadow = tinted(R.logo, '#000');
+  R.photos = {};
+  for (const p of PHOTO_LIST) {
+    const img = await loadImg('../assets/fotos/' + p + '.jpg');
+    if (!img) continue;
+    R.photos[p] = {
+      color: img,
+      bw: filtered(img, 'grayscale(1) contrast(1.5) brightness(0.9)'),
+      blur: filtered(img, 'blur(14px) grayscale(0.6) brightness(0.45)', 0.5),
+    };
+  }
+  // grão de filme
+  R.grain = [];
+  const r = rng(42);
+  for (let k = 0; k < 6; k++) {
+    const c = makeCanvas(480, 270), x = c.getContext('2d'), d = x.createImageData(480, 270);
+    for (let i = 0; i < d.data.length; i += 4) { const v = r() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    x.putImageData(d, 0, 0); R.grain.push(c);
+  }
+  // retícula (halftone)
+  const hp = makeCanvas(14, 14), hx = hp.getContext('2d');
+  hx.fillStyle = '#000'; hx.beginPath(); hx.arc(7, 7, 3.1, 0, Math.PI * 2); hx.fill();
+  R.halftone = ctx.createPattern(hp, 'repeat');
+  // listras diagonais (fita de aviso)
+  const sp = makeCanvas(60, 60), sx = sp.getContext('2d');
+  sx.strokeStyle = 'rgba(255,255,255,0.05)'; sx.lineWidth = 14;
+  for (let i = -60; i <= 120; i += 30) { sx.beginPath(); sx.moveTo(i, 0); sx.lineTo(i - 60, 60); sx.stroke(); }
+  R.stripes = ctx.createPattern(sp, 'repeat');
+  R.splatters = [makeSplatter(7, DJ.accent), makeSplatter(11, DJ.accent2), makeSplatter(23, '#ffffff')];
+  R.vinyl = makeVinyl();
+}
+
+// splatter de spray (procedural)
+function makeSplatter(seed, color) {
+  const r = rng(seed), S = 1400, c = makeCanvas(S, S), x = c.getContext('2d');
+  x.fillStyle = color; x.translate(S / 2, S / 2);
+  for (let i = 0; i < 26; i++) { // corpo principal
+    const a = r() * Math.PI * 2, d = r() * 160, rad = 90 + r() * 140;
+    x.beginPath(); x.arc(Math.cos(a) * d, Math.sin(a) * d * 0.7, rad, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 60; i++) { // raios
+    const a = r() * Math.PI * 2, len = 260 + r() * 360, w = 6 + r() * 26;
+    x.save(); x.rotate(a); x.beginPath();
+    x.moveTo(0, -w); x.quadraticCurveTo(len * 0.6, -w * 0.3, len, 0); x.quadraticCurveTo(len * 0.6, w * 0.3, 0, w); x.fill();
+    x.beginPath(); x.arc(len + 10 + r() * 40, 0, w * (0.5 + r() * 0.6), 0, 7); x.fill(); x.restore();
+  }
+  for (let i = 0; i < 220; i++) { // gotículas
+    const a = r() * Math.PI * 2, d = 200 + Math.pow(r(), 0.6) * 470;
+    x.beginPath(); x.arc(Math.cos(a) * d, Math.sin(a) * d, 1 + r() * 9, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 9; i++) { // escorridos
+    const px = (r() - 0.5) * 420, len = 120 + r() * 380, w = 8 + r() * 16;
+    x.fillRect(px - w / 2, 60, w, len); x.beginPath(); x.arc(px, 60 + len, w * 0.75, 0, 7); x.fill();
+  }
+  return c;
+}
+
+function makeVinyl() {
+  const S = 1100, c = makeCanvas(S, S), x = c.getContext('2d');
+  x.translate(S / 2, S / 2);
+  x.fillStyle = '#0c0c0e'; x.beginPath(); x.arc(0, 0, S / 2 - 4, 0, 7); x.fill();
+  for (let r = 200; r < S / 2 - 12; r += 5) {
+    x.strokeStyle = r % 3 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.08)';
+    x.lineWidth = 1.4; x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke();
+  }
+  // reflexo
+  const g = x.createConicGradient(0, 0, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.08, 'rgba(255,255,255,0.13)'); g.addColorStop(0.16, 'rgba(255,255,255,0)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0)'); g.addColorStop(0.58, 'rgba(255,255,255,0.13)'); g.addColorStop(0.66, 'rgba(255,255,255,0)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(0, 0, S / 2 - 6, 0, 7); x.fill();
+  // selo central
+  x.fillStyle = DJ.accent; x.beginPath(); x.arc(0, 0, 175, 0, 7); x.fill();
+  x.fillStyle = '#0c0c0e'; x.beginPath(); x.arc(0, 0, 14, 0, 7); x.fill();
+  x.fillStyle = '#000'; x.font = '46px Anton'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('CREWOLADA', 0, -80); x.font = '30px Bebas'; x.fillText('BLACK MUSIC CRISTÃ', 0, 78);
+  // cruz no selo
+  x.fillRect(-6, -46, 12, 70); x.fillRect(-26, -30, 52, 12);
+  return c;
+}
+
+// ------------------------------------------------------------------
+// Elementos gráficos
+// ------------------------------------------------------------------
+function grain(t, amount = 0.1) {
+  const g = R.grain[Math.floor(t * FPS) % R.grain.length];
+  ctx.save(); ctx.globalAlpha = amount; ctx.globalCompositeOperation = 'overlay';
+  ctx.drawImage(g, 0, 0, W, H); ctx.restore();
+}
+function vignette(strength = 0.75) {
+  const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 1.05);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${strength})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function halftone(alpha = 0.35, comp = 'multiply') {
+  ctx.save(); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = comp;
+  ctx.fillStyle = R.halftone; ctx.fillRect(0, 0, W, H); ctx.restore();
+}
+// fita adesiva com texto correndo
+function tape(t, y, angle, color, textColor, text, speed, reveal = 1, h = 92) {
+  if (reveal <= 0) return;
+  ctx.save(); ctx.translate(W / 2, y); ctx.rotate(angle);
+  const len = 2600 * reveal;
+  ctx.beginPath(); ctx.rect(-1300, -h / 2, len, h); ctx.clip();
+  ctx.fillStyle = color; ctx.fillRect(-1300, -h / 2, 2600, h);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(-1300, -h / 2, 2600, 6); ctx.fillRect(-1300, h / 2 - 6, 2600, 6);
+  ctx.fillStyle = textColor; ctx.font = `${Math.round(h * 0.72)}px Anton`; ctx.textBaseline = 'middle';
+  const unit = text + '   ✚   ';
+  const uw = ctx.measureText(unit).width;
+  let off = -((t * speed) % uw) - 1300 - uw;
+  for (let xx = off; xx < 1400; xx += uw) ctx.fillText(unit, xx, 4);
+  ctx.restore();
+}
+function shake(t, t0, power) {
+  const k = prog(t, t0, t0 + 0.35); if (k <= 0 || k >= 1) return;
+  const a = (1 - k) * power;
+  ctx.translate(Math.sin(t * 93) * a, Math.cos(t * 71) * a);
+}
+function flash(t, t0, dur = 0.18, color = '#fff') {
+  const k = prog(t, t0, t0 + dur); if (k <= 0 || k >= 1) return;
+  ctx.save(); ctx.globalAlpha = (1 - k) * 0.85; ctx.fillStyle = color; ctx.fillRect(0, 0, W, H); ctx.restore();
+}
+// foto tratada: P&B contrastado + banho de cor
+function photoScene(name, t0, dur, t, color, zoomFrom = 1.05, zoomTo = 1.18, panDir = 1, colorful = false) {
+  const p = R.photos[name]; if (!p) { ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H); return; }
+  const k = prog(t, t0, t0 + dur);
+  const z = lerp(zoomFrom, zoomTo, easeOut(k));
+  drawCover(colorful ? p.color : p.bw, z, panDir * lerp(-40, 40, k), 0);
+  if (!colorful) {
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = color; ctx.globalAlpha = 0.85;
+    ctx.fillRect(0, 0, W, H); ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = color; ctx.globalAlpha = 0.12;
+    ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+}
+function outlinedText(txt, x, y, size, stroke, fill, lw = 4, align = 'center', font = 'Anton') {
+  ctx.font = `${size}px ${font}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (fill) { ctx.fillStyle = fill; ctx.fillText(txt, x, y); }
+  if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.strokeText(txt, x, y); }
+}
+// equalizador
+function equalizer(t, y, color, alpha = 1) {
+  const n = 64, bw = W / n;
+  ctx.save(); ctx.globalAlpha = alpha;
+  for (let i = 0; i < n; i++) {
+    const f = Math.abs(Math.sin(i * 0.37 + t * 3.1) * 0.5 + Math.sin(i * 0.11 - t * 1.7) * 0.35 + Math.sin(i * 1.3 + t * 7) * 0.15);
+    const h = (40 + f * 220) * (0.55 + 0.45 * beatPulse(t + i * 0.002));
+    ctx.fillStyle = i % 2 ? color : '#ffffff';
+    ctx.globalAlpha = alpha * (i % 2 ? 0.9 : 0.25);
+    ctx.fillRect(i * bw + 3, y - h, bw - 6, h);
+  }
+  ctx.restore();
+}
+// logo do DJ com glitch RGB
+function djLogo(cx, cy, w, t, glitchAmt = 0, alpha = 1) {
+  if (glitchAmt > 0.01) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    drawCentered(R.logoA, cx - 18 * glitchAmt, cy + 4 * glitchAmt, w, 0, alpha * 0.8 * glitchAmt);
+    drawCentered(R.logoB, cx + 18 * glitchAmt, cy - 4 * glitchAmt, w, 0, alpha * 0.8 * glitchAmt);
+    ctx.restore();
+  }
+  ctx.save(); ctx.filter = 'blur(18px)'; drawCentered(R.logoShadow, cx + 10, cy + 16, w, 0, alpha * 0.85); ctx.restore();
+  // fatias deslocadas durante o glitch
+  if (glitchAmt > 0.2) {
+    const h = w * R.logo.height / R.logo.width, r = rng(Math.floor(t * 24));
+    for (let s = 0; s < 6; s++) {
+      const sy = r() * R.logo.height, sh = R.logo.height * (0.04 + r() * 0.1), dx = (r() - 0.5) * 70 * glitchAmt;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(R.logo, 0, sy, R.logo.width, sh, cx - w / 2 + dx, cy - h / 2 + sy * h / R.logo.height, w, sh * h / R.logo.height);
+    }
+    ctx.globalAlpha = 1;
+    drawCentered(R.logo, cx, cy, w, 0, alpha * 0.6);
+  } else drawCentered(R.logo, cx, cy, w, 0, alpha);
+}
+function alianceBug(x, y, w, alpha) { // selo de apoio
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.font = '30px Bebas'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.letterSpacing = '6px'; ctx.fillText('APOIO', x, y - w * 0.36); ctx.letterSpacing = '0px';
+  ctx.restore();
+  drawCentered(R.aliance, x, y, w, 0, alpha);
+}
+function cross(x, y, s, color) {
+  ctx.fillStyle = color; ctx.fillRect(x - s * 0.09, y - s / 2, s * 0.18, s); ctx.fillRect(x - s * 0.32, y - s * 0.24, s * 0.64, s * 0.17);
+}
+
+// ------------------------------------------------------------------
+// Cenas
+// ------------------------------------------------------------------
+function sceneIntro(t) { // 0 – 3s
+  ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  const pIn = prog(t, 0.0, 0.5);
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(-0.08); ctx.globalAlpha = 0.9 * easeOut(prog(t, 0.2, 0.9));
+  ctx.drawImage(R.splatters[2], -560, -560, 1120, 1120); ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = DJ.accent; ctx.globalAlpha = 0.0; ctx.restore();
+  tape(t, 240, -0.12, YELLOW, '#000', 'CREWOLADA  •  BLACK MUSIC CRISTÃ', 260, easeOut(pIn));
+  tape(t, 860, 0.09, MAGENTA, '#fff', 'FÉ  •  RITMO  •  CULTURA DE RUA', -220, easeOut(prog(t, 0.15, 0.65)));
+  const k = prog(t, 0.55, 1.15);
+  if (k > 0) {
+    const s = backOut(k), wob = Math.sin(t * 2.2) * 0.03;
+    drawCentered(R.sticker, W / 2, H / 2 - 30, 640 * s, -0.05 + wob);
+  }
+  const k2 = prog(t, 1.2, 1.6);
+  if (k2 > 0) {
+    ctx.save(); ctx.translate(W / 2 + 300, H / 2 + 250); ctx.rotate(-0.1); ctx.scale(lerp(1.6, 1, easeOut(k2)), lerp(1.6, 1, easeOut(k2)));
+    ctx.globalAlpha = k2; ctx.fillStyle = '#000'; ctx.fillRect(-230, -62, 460, 124);
+    outlinedText('apresenta', 0, 4, 92, null, '#fff', 0, 'center', 'Marker'); ctx.restore();
+  }
+}
+
+function sceneMontage(t) { // 3 – 7.4s
+  const T0 = 3, cuts = DJ.montage, cd = BEAT;
+  const i = Math.min(cuts.length - 1, Math.floor((t - T0) / cd));
+  const colors = [DJ.accent, YELLOW, MAGENTA, CYAN, DJ.accent2, YELLOW, DJ.accent];
+  photoScene(cuts[i], T0 + i * cd, cd, t, colors[i], 1.12, 1.24, i % 2 ? -1 : 1, i % 2 === 0);
+  halftone(0.22);
+  vignette(0.6);
+  flash(t, T0 + i * cd, 0.12);
+  // texto gigante
+  const lt = t - T0;
+  ctx.save();
+  const xA = lerp(W + 200, -1900, (lt / 4.4));
+  outlinedText('BLACK MUSIC • BLACK MUSIC •', xA, 330, 300, '#fff', null, 5, 'left');
+  const words = ['STREET', 'FÉ', 'FLOW', 'CHARME', 'PASSINHO', 'LOUVOR', 'CREW'];
+  const wi = i;
+  const kk = prog(t, T0 + i * cd, T0 + i * cd + 0.15);
+  ctx.translate(W / 2, 700); ctx.scale(lerp(1.4, 1, easeOut(kk)), lerp(1.4, 1, easeOut(kk))); ctx.rotate(-0.04);
+  outlinedText(words[wi], 0, 0, 330, null, '#fff', 0);
+  ctx.restore();
+  // etiqueta
+  ctx.save(); ctx.translate(250, 930); ctx.rotate(-0.05);
+  ctx.fillStyle = '#000'; ctx.fillRect(-160, -42, 470, 84);
+  outlinedText('BLACK MUSIC CRISTÃ', 75, 4, 58, null, YELLOW, 0, 'center', 'Bebas'); ctx.restore();
+}
+
+function sceneHero(t) { // 7.4 – 14.2s
+  const T0 = 7.4, lt = t - T0;
+  const p = R.photos[DJ.hero];
+  if (p) drawCover(p.blur, 1.15 + lt * 0.01, 0, 0);
+  else { ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H); }
+  ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = DJ.accent; ctx.globalAlpha = 0.55; ctx.fillRect(0, 0, W, H); ctx.restore();
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  const bp = beatPulse(t);
+  // brilho
+  const g = ctx.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, 800);
+  g.addColorStop(0, DJ.accent + '66'); g.addColorStop(1, DJ.accent + '00');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // splatter atrás do vinil
+  const sk = easeOut(prog(t, T0 + 0.2, T0 + 0.5));
+  if (sk > 0) { ctx.save(); ctx.translate(W / 2, H / 2 + 20); ctx.rotate(0.3 + lt * 0.02); ctx.globalAlpha = 0.95;
+    const ss = 1500 * (0.6 + 0.4 * sk); ctx.drawImage(R.splatters[0], -ss / 2, -ss / 2, ss, ss); ctx.restore(); }
+  // vinil girando
+  const vk = easeOut(prog(t, T0, T0 + 0.7));
+  ctx.save(); ctx.translate(W / 2, H / 2 + 20); ctx.rotate(t * 3.5); const vs = 820 * vk * (1 + bp * 0.02);
+  ctx.drawImage(R.vinyl, -vs / 2, -vs / 2, vs, vs); ctx.restore();
+  // escurece o centro para a logo respirar
+  const g2 = ctx.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, 520);
+  g2.addColorStop(0, 'rgba(0,0,0,0.45)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+  halftone(0.12);
+  equalizer(t, H, DJ.accent, easeOut(prog(t, T0 + 0.4, T0 + 1)));
+  // fitas
+  tape(t, 92, 0.0, '#000', '#fff', 'AO VIVO NAS PICK-UPS  •  CREWOLADA', 160, easeOut(prog(t, T0, T0 + 0.4)), 70);
+  // logo
+  const lk = prog(t, T0 + 0.3, T0 + 0.8);
+  if (lk > 0) {
+    const sc = backOut(lk) * (1 + bp * 0.035);
+    const gl = Math.max(1 - prog(t, T0 + 0.3, T0 + 1.1), (Math.sin(t * 3.7) > 0.985 ? 0.6 : 0));
+    djLogo(W / 2, H / 2 + 10, DJ.logoW * sc, t, gl);
+  }
+  // marcadores
+  const mk = easeOut(prog(t, T0 + 1, T0 + 1.4));
+  ctx.save(); ctx.globalAlpha = mk;
+  ctx.translate(lerp(-300, 170, mk), 210); ctx.rotate(-0.08);
+  outlinedText('#NASPICKUPS', 0, 0, 64, null, '#fff', 0, 'left', 'Marker'); ctx.restore();
+  // logo crewolada no canto e apoio
+  drawCentered(R.crewWhite, 160, H - 170, 210, 0, mk);
+  alianceBug(W - 200, H - 150, 260, mk);
+  vignette(0.45);
+  flash(t, T0, 0.25, DJ.accent);
+}
+
+function sceneVerse(t) { // 14.2 – 17.2s
+  const T0 = 14.2, lt = t - T0;
+  const name = lt < 1.5 ? DJ.verse[0] : DJ.verse[1];
+  photoScene(name, lt < 1.5 ? T0 : T0 + 1.5, 1.5, t, lt < 1.5 ? MAGENTA : DJ.accent, 1.06, 1.16, 1);
+  halftone(0.2); vignette(0.7);
+  flash(t, T0, 0.15); flash(t, T0 + 1.5, 0.12);
+  const lines = [['LOUVAI-O', 0.0], ['COM', 0.3], ['DANÇAS', 0.6]];
+  ctx.save(); ctx.translate(W / 2, H / 2 - 40); ctx.rotate(-0.05);
+  lines.forEach(([txt, d], j) => {
+    const k = prog(t, T0 + d, T0 + d + 0.18); if (k <= 0) return;
+    const s = lerp(2.2, 1, easeOut(k));
+    ctx.save(); ctx.translate(0, (j - 1) * 210); ctx.scale(s, s); ctx.globalAlpha = k;
+    if (j === 2) { ctx.fillStyle = YELLOW; ctx.fillRect(-470, -105, 940, 210); outlinedText(txt, 0, 8, 230, null, '#000', 0); }
+    else outlinedText(txt, 0, 8, 230, null, '#fff', 0);
+    ctx.restore();
+  });
+  ctx.restore();
+  const k = easeOut(prog(t, T0 + 1.0, T0 + 1.4));
+  ctx.save(); ctx.globalAlpha = k; outlinedText('SALMO 150:4', W / 2, H - 150, 64, null, '#fff', 0, 'center', 'Bebas');
+  cross(W / 2, H - 230, 70 * k, '#fff'); ctx.restore();
+}
+
+function sceneEnd(t) { // 17.2 – 20s
+  const T0 = 17.2;
+  ctx.fillStyle = '#0a0a0b'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = R.stripes; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W * 0.3, H * 0.44); ctx.rotate(-0.2); ctx.globalAlpha = 0.8;
+  const sk = easeOut(prog(t, T0, T0 + 0.3)), ss = 1100 * (0.7 + 0.3 * sk);
+  ctx.drawImage(R.splatters[0], -ss / 2, -ss / 2, ss, ss); ctx.restore();
+  // DJ à esquerda
+  const k1 = prog(t, T0 + 0.05, T0 + 0.5);
+  if (k1 > 0) djLogo(W * 0.29, H * 0.44, DJ.endW * backOut(k1), t, 1 - prog(t, T0 + 0.05, T0 + 0.7));
+  // X
+  const kx = easeOut(prog(t, T0 + 0.35, T0 + 0.6));
+  ctx.save(); ctx.globalAlpha = kx; outlinedText('×', W * 0.555, H * 0.44, 170, null, YELLOW, 0, 'center', 'Anton'); ctx.restore();
+  // Crewolada sticker
+  const k2 = prog(t, T0 + 0.45, T0 + 0.95);
+  if (k2 > 0) drawCentered(R.sticker, W * 0.76, H * 0.43, 470 * backOut(k2), 0.06 + Math.sin(t * 2) * 0.02);
+  // faixa inferior com apoio
+  const k3 = easeOut(prog(t, T0 + 0.8, T0 + 1.2));
+  ctx.save(); ctx.translate(0, lerp(260, 0, k3));
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, H - 190, W, 190);
+  ctx.fillStyle = '#000';
+  ctx.font = '40px Bebas'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '8px'; ctx.fillText('APOIO', 110, H - 95); ctx.letterSpacing = '0px';
+  ctx.restore();
+  if (k3 > 0) {
+    drawCentered(R.alianceColor, 420, H - 95 + lerp(260, 0, k3), 240);
+    ctx.save(); ctx.translate(0, lerp(260, 0, k3));
+    outlinedText('BLACK MUSIC CRISTÃ • CREWOLADA', W - 110, H - 95, 72, null, '#000', 0, 'right', 'Anton'); ctx.restore();
+  }
+  tape(t, 80, -0.02, YELLOW, '#000', 'CREWOLADA  •  BLACK MUSIC CRISTÃ', 200, easeOut(prog(t, T0, T0 + 0.4)), 70);
+  // fade para o loop
+  const fo = prog(t, DUR - 0.35, DUR);
+  if (fo > 0) { ctx.fillStyle = `rgba(10,10,11,${fo})`; ctx.fillRect(0, 0, W, H); }
+}
+
+function render(t) {
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  // tremidas nos impactos
+  [0.6, 3, 7.4, 14.2, 17.25].forEach(s => shake(t, s, 14));
+  if (t < 3) sceneIntro(t);
+  else if (t < 7.4) sceneMontage(t);
+  else if (t < 14.2) sceneHero(t);
+  else if (t < 17.2) sceneVerse(t);
+  else sceneEnd(t);
+  ctx.restore();
+  grain(t, 0.12);
+}
+
+window.ready = (async () => {
+  await setup();
+  R.alianceColor = await loadImg('../assets/logos/aliance_color.png');
+  render(Number(params.get('t') || 8.6));
+  return true;
+})();
+window.renderFrame = (t, q = 0.93) => { render(t); return cv.toDataURL('image/jpeg', q); };
+window.META = { DUR, FPS };
+</script>
+</body>
+</html>
