@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Inscrição confirmada - Crewolada + Ademicon</title>
+  <%- include('partials/head') %>
+  <style>
+    .num-card { text-align: center; }
+    .num-card .tag { display: inline-block; background: var(--accent); color: #1a1200; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; margin-bottom: 10px; }
+    .num-card .big { font-size: clamp(64px, 24vw, 120px); font-weight: 900; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; margin: 8px 0 6px; text-shadow: 0 0 30px rgba(244, 185, 66, 0.35); }
+    .num-card .who { font-size: 16px; color: var(--text); margin: 0 0 14px; }
+    .num-card .lead { color: var(--text-dim); font-size: 14px; line-height: 1.6; margin: 0 0 6px; }
+    .num-card strong.p { color: var(--text); }
+    .outra { display: inline-block; margin-top: 14px; color: var(--accent); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.brand || eventInfo.name %>" />
+    </header>
+
+    <main class="card num-card">
+      <% if (numero) { %>
+        <span class="tag"><%= jaInscrito ? 'Você já está participando' : 'Inscrição confirmada' %></span>
+        <p class="lead" style="margin-top:6px">Seu número da sorte é</p>
+        <div class="big"><%= numero %></div>
+        <p class="who"><%= nome %>, guarde esse número! 🍀</p>
+        <p class="lead">Você está concorrendo a: <strong class="p"><%= premio %></strong>. Tire um print desta tela.</p>
+      <% } else { %>
+        <span class="tag">Inscrição recebida</span>
+        <p class="who" style="margin-top:10px">Obrigado, <%= nome %>! 🙌</p>
+        <p class="lead">As inscrições para o sorteio já foram encerradas, mas seus dados foram anotados.</p>
+      <% } %>
+      <% if (objetivo) { %>
+        <p class="lead"><%= objetivo.icone %> Seu objetivo: <strong class="p"><%= objetivo.label.toLowerCase() %></strong>. Um consultor parceiro da Ademicon vai falar com você para mostrar como o consórcio pode te ajudar.</p>
+      <% } %>
+      <a class="outra" href="/ademicon">Inscrever outra pessoa</a>
+    </main>
+  </div>
+</body>
+</html>

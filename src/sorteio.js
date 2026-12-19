@@ -24,6 +24,7 @@ function rateLimited(ip) {
 }
 
 const COOKIE = 'sorteio_id';
+const OBJETIVOS = { imovel: 'Casa / imóvel', veiculo: 'Veículo (carro ou moto)', investimento: 'Investimento' };
 const digits = (v) => String(v || '').replace(/\D/g, '');
 const clean = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const normalizePhone = (v) => {
@@ -99,6 +100,37 @@ function eligible(s) {
     .sort((a, b) => a.numero - b.numero);
 }
 
+// Signs someone up (or finds their earlier sign-up by WhatsApp/e-mail).
+// `extra` is kept on a new sign-up (e.g. { objetivo } from the Ademicon page).
+// Returns { closed } or { inscrito, jaInscrito, s }.
+function inscrever(values, extra = {}) {
+  const now = new Date().toISOString();
+  return store.withDb((db) => {
+    const s = getSorteio(db);
+    if (!s.aberto) return { closed: true };
+    const existing = findExisting(s, values);
+    if (existing) {
+      Object.keys(extra).forEach((k) => { if (extra[k] && !existing[k]) existing[k] = extra[k]; });
+      return { inscrito: existing, jaInscrito: true, s };
+    }
+    const id = crypto.randomUUID();
+    const inscrito = {
+      ...extra,
+      id,
+      numero: s.proximoNumero,
+      nome: values.nome,
+      email: values.email,
+      whatsapp: values.whatsapp,
+      origem: values.origem,
+      consentAt: now,
+      createdAt: now,
+    };
+    s.proximoNumero += 1;
+    s.inscritos[id] = inscrito;
+    return { inscrito, jaInscrito: false, s };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -134,27 +166,7 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
     if (rateLimited(clientIp)) return formError(429, ['Muitas tentativas em pouco tempo. Tente de novo mais tarde.']);
     if (errors.length) return formError(400, errors);
 
-    const now = new Date().toISOString();
-    const result = await store.withDb((db) => {
-      const s = getSorteio(db);
-      if (!s.aberto) return { closed: true };
-      const existing = findExisting(s, values);
-      if (existing) return { inscrito: existing, jaInscrito: true, s };
-      const id = crypto.randomUUID();
-      const inscrito = {
-        id,
-        numero: s.proximoNumero,
-        nome: values.nome,
-        email: values.email,
-        whatsapp: values.whatsapp,
-        origem: values.origem,
-        consentAt: now,
-        createdAt: now,
-      };
-      s.proximoNumero += 1;
-      s.inscritos[id] = inscrito;
-      return { inscrito, jaInscrito: false, s };
-    });
+    const result = await inscrever(values);
 
     if (result.closed) return formError(403, ['As inscrições deste sorteio estão encerradas.']);
     res.cookie(COOKIE, result.inscrito.id, { maxAge: 180 * 24 * 3600 * 1000, httpOnly: true, sameSite: 'lax' });
@@ -244,9 +256,9 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
     const s = readSorteio();
     const width = digitsFor(s);
     const won = new Set(s.ganhadores.map((g) => g.inscritoId));
-    const lines = [['Número', 'Nome', 'E-mail', 'WhatsApp', 'Data', 'Origem', 'Ganhou'].map(csvCell).join(';')];
+    const lines = [['Número', 'Nome', 'E-mail', 'WhatsApp', 'Data', 'Origem', 'Objetivo', 'Ganhou'].map(csvCell).join(';')];
     Object.values(s.inscritos).sort((a, b) => a.numero - b.numero).forEach((i) => {
-      lines.push([fmtNumero(i.numero, width), i.nome, i.email, i.whatsapp, formatDatetimeBrasiliaDisplay(i.createdAt), i.origem, won.has(i.id) ? 'Sim' : 'Não']
+      lines.push([fmtNumero(i.numero, width), i.nome, i.email, i.whatsapp, formatDatetimeBrasiliaDisplay(i.createdAt), i.origem, OBJETIVOS[i.objetivo] || '', won.has(i.id) ? 'Sim' : 'Não']
         .map(csvCell).join(';'));
     });
     res.set('Content-Type', 'text/csv; charset=utf-8');
@@ -288,4 +300,4 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
   });
 }
 
-module.exports = { registerSorteioRoutes, nomeCurto, validate };
+module.exports = { registerSorteioRoutes, nomeCurto, validate, inscrever, readSorteio, rateLimited, digitsFor, fmtNumero, COOKIE };
