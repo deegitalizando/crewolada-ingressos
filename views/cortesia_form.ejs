@@ -24,45 +24,96 @@
         <p class="hint" style="margin-top:0">
           Este convite tem direito a <strong><%= link.quantity %> ingresso<%= link.quantity === 1 ? '' : 's' %> de cortesia</strong>.
           Preencha os dados de cada pessoa que vai ao evento (voce pode ser uma delas). Cada ingresso sera enviado
-          por e-mail para a pessoa correspondente. <strong>Atencao:</strong> o cadastro so pode ser enviado uma vez.
+          por e-mail para a pessoa correspondente.
+          <% if (link.quantity > 1) { %>Voce pode <strong>salvar um ingresso de cada vez</strong> e voltar a este mesmo link depois para cadastrar o restante.<% } %>
         </p>
+
+        <% if (saved && saved.length) { %>
+          <div class="template-box" style="border-color:#2e7d32">
+            <strong>Salvo! ✅</strong> O ingresso foi enviado por e-mail.
+            <div class="form" style="margin-top:8px">
+              <% saved.forEach(function(s) { %>
+                <a href="/ingresso/<%= s.code %>"><button type="button" class="btn-secondary" style="margin-top:0">Ver ingresso - <%= s.name %></button></a>
+              <% }) %>
+            </div>
+          </div>
+        <% } %>
+
+        <% if (filled && filled.length) { %>
+          <div class="template-box">
+            <h3 style="margin-top:0">Ja cadastrados (<%= filled.length %> de <%= link.quantity %>)</h3>
+            <% filled.forEach(function(f, i) { %>
+              <p style="margin:4px 0">✅ Pessoa <%= i + 1 %>: <strong><%= f.name %></strong> <span class="hint" style="margin:0">(enviado para <%= f.emailMasked %>)</span></p>
+            <% }) %>
+            <p class="hint" style="margin:8px 0 0;text-align:left"><%= remaining === 1 ? 'Falta 1 ingresso.' : 'Faltam ' + remaining + ' ingressos.' %></p>
+          </div>
+        <% } %>
 
         <% if (error) { %>
           <div class="alert"><%= error %></div>
         <% } %>
 
         <form method="POST" action="/c/<%= link.token %>" class="form" id="cortesia-form">
-          <% for (let i = 0; i < link.quantity; i += 1) { const p = (people && people[i]) || {}; %>
-            <div class="template-box">
-              <h3 style="margin-top:0">Pessoa <%= i + 1 %> de <%= link.quantity %></h3>
+          <% const offset = link.quantity - remaining; %>
+          <% for (let i = 0; i < remaining; i += 1) { const p = (people && people[i]) || {}; %>
+            <div class="template-box" data-slot="<%= i %>">
+              <h3 style="margin-top:0">Pessoa <%= offset + i + 1 %> de <%= link.quantity %></h3>
               <label>
                 Nome completo
-                <input type="text" name="people[<%= i %>][name]" value="<%= p.name || '' %>" required />
+                <input type="text" name="people[<%= i %>][name]" value="<%= p.name || '' %>" />
               </label>
               <label>
                 E-mail
-                <input type="email" name="people[<%= i %>][email]" value="<%= p.email || '' %>" required />
+                <input type="email" name="people[<%= i %>][email]" value="<%= p.email || '' %>" />
               </label>
               <label>
                 WhatsApp (com DDD)
-                <input type="tel" name="people[<%= i %>][phone]" value="<%= p.phone || '' %>" required />
+                <input type="tel" name="people[<%= i %>][phone]" value="<%= p.phone || '' %>" />
               </label>
               <label>
                 CPF (opcional)
                 <input type="text" name="people[<%= i %>][cpf]" value="<%= p.cpf || '' %>" inputmode="numeric" />
               </label>
+              <% if (remaining > 1) { %>
+                <button type="submit" name="slot" value="<%= i %>" class="btn-secondary btn-slot">Salvar ingresso da pessoa <%= offset + i + 1 %></button>
+              <% } %>
             </div>
           <% } %>
-          <button type="submit" id="cortesia-submit">Confirmar e receber ingressos</button>
+          <button type="submit" id="cortesia-submit"><%= remaining > 1 ? 'Salvar todos os preenchidos' : 'Confirmar e receber ingresso' %></button>
         </form>
         <script>
-          document.getElementById('cortesia-form').addEventListener('submit', function (e) {
-            if (!confirm('Confira os dados: depois de confirmar nao sera possivel alterar. Enviar agora?')) {
-              e.preventDefault();
-              return;
-            }
-            document.getElementById('cortesia-submit').disabled = true;
-          });
+          (function () {
+            var form = document.getElementById('cortesia-form');
+            var sending = false;
+            form.addEventListener('submit', function (e) {
+              if (sending) { e.preventDefault(); return; }
+              var btn = e.submitter;
+              var single = btn && btn.name === 'slot';
+              // Only the person being saved needs every field filled in.
+              var boxes = single ? [form.querySelector('[data-slot="' + btn.value + '"]')] : form.querySelectorAll('[data-slot]');
+              var any = false;
+              for (var b = 0; b < boxes.length; b += 1) {
+                var inputs = boxes[b].querySelectorAll('input');
+                var started = single || Array.prototype.some.call(inputs, function (el) { return el.value.trim(); });
+                if (!started) continue;
+                any = true;
+                for (var k = 0; k < 3; k += 1) {
+                  if (!inputs[k].value.trim() || !inputs[k].checkValidity()) {
+                    e.preventDefault();
+                    inputs[k].required = true;
+                    inputs[k].reportValidity();
+                    return;
+                  }
+                }
+              }
+              if (!any) { e.preventDefault(); alert('Preencha os dados de pelo menos uma pessoa.'); return; }
+              var msg = single
+                ? 'Confira os dados desta pessoa: depois de salvar nao sera possivel alterar. Salvar agora?'
+                : 'Confira os dados: depois de salvar nao sera possivel alterar. Salvar agora?';
+              if (!confirm(msg)) { e.preventDefault(); return; }
+              sending = true;
+            });
+          })();
         </script>
       <% } %>
     </main>
