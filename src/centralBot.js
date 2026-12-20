@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const axios = require('axios');
 const store = require('./store');
-const { EVENTS, currentEvent, getEventById, orderEventId, eventForOrder } = require('./event');
+const { EVENTS, currentEvent, getEventById, orderEventId, eventForOrder, refundLockedByStart } = require('./event');
 const { notifyOrderApproved } = require('./n8n');
 const metaWa = require('./metaWa');
 const davi = require('./davi');
@@ -164,6 +164,7 @@ function avaliarReembolso(db, phone, pedidoEm) {
     else if (ehGratuito(o)) situacao = 'gratuito';
     else if (ev.cancelledAt) situacao = 'evento_cancelado';
     else if (tickets.some((t) => t.status === 'used')) situacao = 'usado';
+    else if (refundLockedByStart(ev)) situacao = 'evento_iniciado';
     else if (Date.parse(pedidoEm) > Date.parse(limite)) situacao = 'fora_do_prazo';
     return { order: o, ev, tickets: tickets.filter((t) => t.status !== 'cancelled'), pago, limite, situacao };
   });
@@ -231,6 +232,7 @@ async function iniciarReembolso(c, db, ev, to, texto, pedidoEm) {
   const porque = itens.map((i) => {
     switch (i.situacao) {
       case 'fora_do_prazo': return `• ${resumoPedido(i)}: o prazo de ${prazoDias()} dias para desistir terminou em ${dataBR(i.limite)}, então essa compra não é mais reembolsável, conforme a nossa política (${politica}).`;
+      case 'evento_iniciado': return `• ${resumoPedido(i)}: o evento já começou, e depois do início do evento não há mais cancelamento nem reembolso, conforme a nossa política (${politica}).`;
       case 'usado': return `• ${resumoPedido(i)}: o ingresso já foi usado na entrada, então não dá para cancelar.`;
       case 'evento_cancelado': return `• *${i.ev.name}*: o evento foi cancelado pela organização e o reembolso integral é feito automaticamente, no mesmo meio de pagamento, em até 7 dias. Você não precisa fazer nada.`;
       case 'gratuito': return `• *${i.ev.name}*: é uma inscrição gratuita/cortesia, então não há valor a devolver.`;
@@ -266,6 +268,10 @@ async function executarReembolso(c, db, ev, to, texto, st, orderId) {
     await registrar({ de: ev.from, nome: ev.name, texto, acao: `reembolso feito (${valor})`, pedido: orderId });
     push.notificar({ titulo: 'Reembolso pelo WhatsApp', corpo: `${i.order.buyerName}: ${valor} (${i.ev.name})`, tag: `reembolso-${orderId}`, url: '/admin' }).catch(() => {});
     return;
+  }
+  // The event started between the question and the SIM: explain instead of promising a refund.
+  if (r.body && r.body.code === 'evento_iniciado') {
+    return iniciarReembolso(c, store.load(), ev, to, texto, st.pedidoEm);
   }
   // The right is guaranteed by the request date: the team finishes it by hand.
   const erro = (r.body && r.body.error) || 'erro desconhecido';

@@ -152,6 +152,14 @@ function eventStatus(event, now = Date.now()) {
   return 'futuro';
 }
 
+// Safety lock: once an event has started, its tickets can no longer be refunded
+// (unless the organisation cancelled the event, see eventoCancelamento.js).
+function eventStarted(event, now = Date.now()) {
+  const t = event && event.startAt ? Date.parse(event.startAt) : NaN;
+  return !Number.isNaN(t) && now >= t;
+}
+const refundLockedByStart = (event, now = Date.now()) => Boolean(event) && !event.cancelledAt && eventStarted(event, now);
+
 // Ticket sales of an event are held back until its salesOpenAt (when set).
 function salesOpensAt(event = currentEvent) {
   const t = event && event.salesOpenAt ? Date.parse(event.salesOpenAt) : NaN;
@@ -179,5 +187,5 @@ function eventTemplateVars(event = currentEvent) {
 module.exports = {
   LEGACY_EVENT, NEXT_EVENT, SP_EVENT, PRE_REVEILLON_EVENT, EVENTS, currentEvent, syncEvents,
   orderEventId, inEvent, getEventById, eventForOrder, eventStatus, eventTemplateVars,
-  salesOpensAt, salesHeldBack, showLeftBelow, showLeft,
+  salesOpensAt, salesHeldBack, showLeftBelow, showLeft, eventStarted, refundLockedByStart,
 };

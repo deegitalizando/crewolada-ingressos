@@ -8,7 +8,7 @@ const cookieParser = require('cookie-parser');
 const store = require('./store');
 const mp = require('./mercadopago');
 const { getLotes, getCurrentLote, getSoldOutLotes } = require('./lotes');
-const { currentEvent, LEGACY_EVENT, EVENTS, inEvent, orderEventId, eventForOrder, eventStatus, syncEvents, getEventById, SP_EVENT, salesOpensAt, salesHeldBack , showLeftBelow, showLeft } = require('./event');
+const { currentEvent, LEGACY_EVENT, EVENTS, inEvent, orderEventId, eventForOrder, eventStatus, syncEvents, getEventById, SP_EVENT, salesOpensAt, salesHeldBack , showLeftBelow, showLeft, refundLockedByStart } = require('./event');
 const { registerEventosRoutes } = require('./eventos');
 const { registerContatoRoutes } = require('./contato');
 const { registerLinksRoutes } = require('./links');
@@ -1201,6 +1201,7 @@ app.get('/admin', (req, res) => {
     receiptSentAtLabel: o.receiptSentAt ? formatDatetimeBrasiliaDisplay(o.receiptSentAt) : '',
     whatsappResendLink: buildAdminWhatsappResendLink(o),
     whatsappReceiptLink: o.status === 'cancelled' ? buildAdminWhatsappReceiptLink(o, formatDatetimeBrasiliaDisplay) : null,
+    refundLocked: refundLockedByStart(eventForOrder(o)),
   }));
 
   res.render('admin_dashboard', {
@@ -1289,6 +1290,16 @@ async function cancelarPedido(orderId, { reembolsar = false, jaReembolsado = fal
   const tickets = Object.values(db.tickets).filter((t) => t.orderId === order.id);
   if (tickets.some((t) => t.status === 'used')) {
     return resp(400, { error: 'Este pedido ja tem ingresso utilizado na entrada. Nao e possivel cancelar.' });
+  }
+
+  // Safety lock: no refund (automatic or recorded by hand) once the event has
+  // started. Cancelling without refund is still allowed. A cancelled event is
+  // the exception: its buyers keep the right to a full refund.
+  if ((reembolsar || jaReembolsado) && !order.isCourtesy && refundLockedByStart(eventForOrder(order))) {
+    return resp(400, {
+      code: 'evento_iniciado',
+      error: 'O evento deste pedido ja comecou: depois do inicio do evento nao ha mais reembolso. O pedido NAO foi cancelado. Se precisar, cancele sem reembolso.',
+    });
   }
 
   let refund = null;

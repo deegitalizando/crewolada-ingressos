@@ -139,7 +139,7 @@
                     <div style="display:flex; gap:6px">
                       <button type="button" class="btn-secondary btn-reenviar" data-order-id="<%= o.id %>" data-canal="email" style="margin-top:0; width:auto; padding:6px 10px; font-size:12px">📧 E-mail</button>
                       <a href="<%= o.whatsappResendLink %>" target="_blank" rel="noopener"><button type="button" class="btn-secondary" style="margin-top:0; width:auto; padding:6px 10px; font-size:12px">📲 WhatsApp</button></a>
-                      <button type="button" class="btn-danger btn-cancelar" data-order-id="<%= o.id %>" data-nome="<%= o.buyerName %>" data-total="<%= o.totalAmount.toFixed(2).replace('.', ',') %>" data-courtesy="<%= o.isCourtesy ? '1' : '0' %>" style="margin-top:0; width:auto; padding:6px 10px; font-size:12px">✖ Cancelar</button>
+                      <button type="button" class="btn-danger btn-cancelar" data-order-id="<%= o.id %>" data-nome="<%= o.buyerName %>" data-total="<%= o.totalAmount.toFixed(2).replace('.', ',') %>" data-courtesy="<%= o.isCourtesy ? '1' : '0' %>" data-refund-locked="<%= o.refundLocked ? '1' : '0' %>" style="margin-top:0; width:auto; padding:6px 10px; font-size:12px">✖ Cancelar</button>
                     </div>
                   <% } else if (o.status === 'cancelled') { %>
                     <div style="display:flex; gap:6px">
@@ -170,6 +170,7 @@
         <label class="radio-row"><input type="radio" name="modo" value="manual" /> <span>Cancelar — <strong>ja reembolsei</strong> manualmente pelo app</span></label>
         <label class="radio-row"><input type="radio" name="modo" value="nenhum" /> <span>Cancelar <strong>sem reembolso</strong></span></label>
       </div>
+      <p class="hint" id="cancel-trava" style="display:none; margin:0; text-align:left; color:#fecaca">🔒 O evento já começou: depois do início do evento não há mais reembolso. Só é possível cancelar sem reembolso.</p>
       <label class="radio-row">
         <input type="checkbox" id="cancel-notificar" checked />
         <span><strong>Avisar o cliente</strong> por e-mail e WhatsApp, com o comprovante em PDF</span>
@@ -207,8 +208,10 @@
         document.getElementById('cancel-resumo').textContent = cortesia
           ? 'Cortesia de ' + btn.dataset.nome + '. Os ingressos deixam de valer na entrada.'
           : 'Pedido de ' + btn.dataset.nome + ' (R$ ' + btn.dataset.total + '). Os ingressos deixam de valer na entrada e o QR code passa a ser recusado.';
-        document.getElementById('cancel-opcoes').style.display = cortesia ? 'none' : 'block';
-        cancelForm.modo.value = cortesia ? 'nenhum' : 'mp';
+        const travado = !cortesia && btn.dataset.refundLocked === '1';
+        document.getElementById('cancel-opcoes').style.display = cortesia || travado ? 'none' : 'block';
+        document.getElementById('cancel-trava').style.display = travado ? 'block' : 'none';
+        cancelForm.modo.value = cortesia || travado ? 'nenhum' : 'mp';
         document.getElementById('cancel-motivo').value = '';
         document.getElementById('cancel-notificar').checked = true;
         cancelErro.style.display = 'none';
