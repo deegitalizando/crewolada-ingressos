@@ -273,12 +273,18 @@ function previaEnvio(db, body) {
 
 function painelEnvio(db) {
   const e = db.pesquisaEnvio || {};
+  const fila = waFila.resumo(db);
   return {
     mensagemPadrao: (e.ultimaMensagem || MENSAGEM_PADRAO),
     link: linkPesquisa(),
     eventos: publico.eventosComPedidos(db),
-    historico: (e.historico || []).slice(0, 10),
-    fila: waFila.resumo(db),
+    fila,
+    // Progress of each survey send, matched to its batch in the WhatsApp queue.
+    historico: (e.historico || []).slice(0, 10).map((h) => {
+      const lote = fila.lotes.find((l) => l.id === h.loteId)
+        || (!h.loteId && fila.lotes.find((l) => l.origem === 'pesquisa' && Math.abs(Date.parse(l.criadoEm) - Date.parse(h.em)) < 120000));
+      return { ...h, lote: lote || null };
+    }),
   };
 }
 
@@ -398,7 +404,7 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
       d.pesquisaEnvio.enviados = [...enviados].slice(-MAX_ENVIADOS);
       d.pesquisaEnvio.ultimaMensagem = String(req.body.mensagem || '').trim().slice(0, 2000);
       d.pesquisaEnvio.historico = [{
-        id: crypto.randomUUID(), em: now, evento: nomeEvento, total: destinatarios.length,
+        id: crypto.randomUUID(), loteId: r.loteId, em: now, evento: nomeEvento, total: destinatarios.length,
         whatsapp: r.fila, soEmail: r.emailSo, ignorados: r.ignorados,
       }, ...(d.pesquisaEnvio.historico || [])].slice(0, 30);
     });

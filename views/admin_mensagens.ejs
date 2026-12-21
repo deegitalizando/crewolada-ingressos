@@ -173,10 +173,10 @@
 
       <% if (w.lotes.length) { %>
         <div class="table-wrap" style="margin-top:16px"><table>
-          <thead><tr><th>Envio</th><th>Criado</th><th>Enviados</th><th>Na fila</th><th>Falhas</th></tr></thead>
+          <thead><tr><th>Envio</th><th>Criado</th><th>Enviados</th><th>Na fila</th><th>Falhas</th><th></th></tr></thead>
           <tbody>
             <% w.lotes.forEach(function(l) { %>
-              <tr title="<%= l.versoes.join('\n\n---\n\n') %>"><td><%= l.titulo %> <span class="hint">(<%= l.versoes.length %> versões)</span></td><td><%= fmtDisplay(l.criadoEm) %></td><td><%= l.enviados %></td><td><%= l.pendentes %></td><td><%= l.falhas %></td></tr>
+              <tr title="<%= l.versoes.join('\n\n---\n\n') %>"><td><%= l.titulo %> <span class="hint">(<%= l.versoes.length %> versões)</span></td><td><%= fmtDisplay(l.criadoEm) %></td><td><%= l.enviados %></td><td><%= l.pendentes %></td><td><%= l.falhas %></td><td><% if (l.pendentes) { %><form action="/api/admin/whatsapp-envio/lote/<%= l.id %>/cancelar" method="POST" onsubmit="return confirm('Cancelar as <%= l.pendentes %> mensagens deste envio que ainda estão na fila? O resto da fila continua.')"><button type="submit" class="btn-secondary" style="margin:0;width:auto;padding:5px 10px;font-size:12px">Cancelar este envio</button></form><% } %></td></tr>
             <% }) %>
           </tbody>
         </table></div>
