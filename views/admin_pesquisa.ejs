@@ -205,17 +205,19 @@
             total = d.total;
             var partes = [d.total + ' pessoa(s) vão receber: ' + d.comWhatsapp + ' por WhatsApp + e-mail, ' + d.soEmail + ' só por e-mail.'];
             if (d.puladosRespondidos) partes.push(d.puladosRespondidos + ' já responderam e ficam de fora.');
-            if (d.puladosJaEnviados) partes.push(d.puladosJaEnviados + ' já receberam antes e ficam de fora.');
+            if (d.puladosJaEnviados) partes.push(d.puladosJaEnviados + ' já receberam ou estão na fila e ficam de fora.');
+            if (d.naFila) partes.push(d.naFila + ' mensagem(ns) da pesquisa ainda esperam na fila: ao clicar em enviar, elas passam na frente e começam a sair na hora.');
             if (d.exemplo.length) partes.push('Ex.: ' + d.exemplo.join(', ') + (d.total > d.exemplo.length ? '…' : ''));
             out.textContent = partes.join(' ');
             btn.textContent = 'Enviar pesquisa para ' + d.total + ' pessoa(s)';
-            btn.disabled = d.total === 0;
+            btn.disabled = d.total === 0 && !d.naFila;
+            if (d.total === 0 && d.naFila) btn.textContent = 'Enviar agora as ' + d.naFila + ' que estão na fila';
           })
           .catch(function () { out.textContent = 'Não consegui calcular agora.'; });
       }
       form.addEventListener('change', function (e) { if (e.target.name !== 'mensagem') atualizar(); });
       form.addEventListener('submit', function (e) {
-        if (!confirm('Enviar a pesquisa para ' + total + ' pessoa(s)? As mensagens entram na fila do WhatsApp e não dá para desfazer as que já saíram.')) e.preventDefault();
+        if (total && !confirm('Enviar a pesquisa para ' + total + ' pessoa(s)? As mensagens entram na fila do WhatsApp e não dá para desfazer as que já saíram.')) e.preventDefault();
       });
       atualizar();
     })();
