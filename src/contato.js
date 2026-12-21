@@ -97,7 +97,8 @@ function validate(body) {
   if (!v.estrutura) errors.push('Informe a estrutura de som e iluminação.');
   if (v.nome.length < 2) errors.push('Informe seu nome.');
   if (!/^[1-9][1-9]\d{8,9}$/.test(v.whatsapp)) errors.push('Informe um WhatsApp válido, com DDD.');
-  if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errors.push('O e-mail informado não parece válido.');
+  if (!v.email) errors.push('Informe seu e-mail. Enviamos o orçamento por e-mail e pelo WhatsApp.');
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errors.push('O e-mail informado não parece válido.');
   if (!v.consent) errors.push('Para enviar, é preciso concordar com o uso dos dados.');
   return { values: v, errors };
 }

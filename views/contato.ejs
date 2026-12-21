@@ -168,7 +168,7 @@
       <h1>Quer a <span class="thin">Crewolada</span><br />no seu evento?</h1>
       <p class="lead">Conte um pouco sobre o seu evento e a gente retorna com uma proposta. Leva cerca de 1 minuto.</p>
       <div class="nav"><button type="button" class="go" id="start">Começar <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button></div>
-      <p class="mini">Respondemos pelo WhatsApp que você informar no final.</p>
+      <p class="mini">Enviamos o orçamento pelo WhatsApp e e-mail que você informar no final.</p>
       <p class="tagline">Música<b>•</b>Cultura<b>•</b>Fé<b>•</b>Propósito</p>
     </section>
 
@@ -264,10 +264,10 @@
 
       <section class="screen" data-id="contato">
         <div class="q"><span class="qt">Como falamos com você?</span>
-          <p class="qh">Retornamos pelo WhatsApp.</p>
+          <p class="qh">Enviamos o orçamento pelo WhatsApp e por e-mail.</p>
           <label class="fld">Seu nome<input type="text" name="nome" maxlength="80" autocomplete="name" /></label>
           <label class="fld">WhatsApp (com DDD)<input type="tel" name="whatsapp" inputmode="numeric" autocomplete="tel" placeholder="(11) 99999-9999" /></label>
-          <label class="fld">E-mail <span class="optional">(opcional)</span><input type="email" name="email" maxlength="120" autocomplete="email" /></label>
+          <label class="fld">E-mail<input type="email" name="email" maxlength="120" autocomplete="email" placeholder="voce@email.com" /></label>
           <label class="fld">Seu papel no evento <span class="optional">(opcional)</span>
             <select name="papel"><option value="">Selecione</option><% O.papel.forEach(function(o) { %><option value="<%= o %>"><%= o %></option><% }) %></select></label>
           <label class="fld">Instagram do evento ou seu <span class="optional">(opcional)</span><input type="text" name="instagram" maxlength="40" placeholder="@usuario" /></label>
@@ -290,7 +290,7 @@
 
     <section class="screen done" id="done">
       <h1>Convite <span class="thin">recebido!</span></h1>
-      <p id="done-email">Obrigado por pensar na Crewolada. A equipe vai analisar as informações e retornar pelo WhatsApp que você informou.</p>
+      <p id="done-email">Obrigado por pensar na Crewolada. A equipe vai analisar as informações e enviar o orçamento pelo seu WhatsApp e e-mail.</p>
       <p id="done-wa" hidden>Falta só um passo: no WhatsApp, toque em <b>enviar</b> na mensagem com as informações do seu evento. Se o WhatsApp não abriu, use o botão abaixo.</p>
       <div class="links">
         <a class="go" id="wa-again" href="#" hidden style="text-decoration:none">Abrir WhatsApp</a>
@@ -356,7 +356,8 @@
           if (val('nome').length < 2) return 'Informe seu nome.';
           if (val('whatsapp').replace(/\D/g, '').length < 10) return 'Informe seu WhatsApp com DDD.';
           var em = val('email');
-          if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return 'O e-mail informado não parece válido.';
+          if (!em) return 'Informe seu e-mail para receber o orçamento.';
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return 'O e-mail informado não parece válido.';
           if (!val('consent')) return 'Marque a autorização para enviar.';
           return '';
         }

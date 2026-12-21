@@ -43,6 +43,8 @@
       <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
     </header>
 
+    <%- include('partials/admin_nav') %>
+
     <% if (msg === 'salvo') { %><div class="flash">Salvo. O agente já usa a nova versão na próxima mensagem.</div><% } %>
     <% if (msg === 'excluido') { %><div class="flash">Removido.</div><% } %>
     <% if (msg === 'item_vazio') { %><div class="flash err">Preencha o título e o texto.</div><% } %>

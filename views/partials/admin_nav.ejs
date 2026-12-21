@@ -1,0 +1,55 @@
+<%
+  // Admin menu grouped by area. The active group and tab come from the
+  // request path (res.locals.adminPath), so pages just include this partial.
+  var navGroups = [
+    { label: 'Painel', items: [
+      { href: '/admin', label: 'Vendas', exact: true },
+      { href: '/admin/relatorios', label: 'Relatórios' },
+      { href: '/admin/relatorio', label: 'Relatório do evento', exact: true },
+      { href: '/contabilidade', label: 'Contabilidade' },
+    ] },
+    { label: 'Eventos', items: [
+      { href: '/admin/eventos', label: 'Eventos' },
+      { href: '/admin/ingressos', label: 'Ingressos' },
+      { href: '/admin/cortesias', label: 'Cortesias' },
+      { href: '/admin/trocar-participante', label: 'Trocar participante' },
+      { href: '/admin/sorteio', label: 'Sorteio' },
+      { href: '/admin/pesquisa', label: 'Pesquisa' },
+    ] },
+    { label: 'Comercial', items: [
+      { href: '/admin/contatos', label: 'Pedidos de orçamento' },
+      { href: '/admin/orcamentos', label: 'Orçamentos' },
+      { href: '/admin/afiliados', label: 'Afiliados' },
+    ] },
+    { label: 'Comunicação', items: [
+      { href: '/admin/mensagens', label: 'E-mail e WhatsApp' },
+      { href: '/admin/avisos', label: 'Avisos' },
+      { href: '/admin/automacoes', label: 'Automações' },
+      { href: '/admin/bot', label: 'Agente IA' },
+      { href: '/admin/links', label: 'Links' },
+    ] },
+    { label: 'Músicas', items: [
+      { href: '/downloads', label: 'Músicas' },
+      { href: '/admin/criesuamusica', label: 'Música IA' },
+    ] },
+  ];
+  var navPath = (typeof adminPath !== 'undefined' && adminPath) || '';
+  function navMatch(it) {
+    if (it.exact) return navPath === it.href || navPath === it.href + '/';
+    return navPath === it.href || navPath.indexOf(it.href + '/') === 0;
+  }
+  var navActive = navGroups[0];
+  navGroups.forEach(function (g) { if (g.items.some(navMatch)) navActive = g; });
+%>
+<nav class="admin-nav" aria-label="Menu do painel">
+  <div class="admin-nav-groups">
+    <% navGroups.forEach(function (g) { %>
+      <a href="<%= g.items[0].href %>" class="admin-nav-group<%= g === navActive ? ' active' : '' %>"><%= g.label %></a>
+    <% }) %>
+  </div>
+  <div class="tabs-row admin-nav-sub">
+    <% navActive.items.forEach(function (it) { %>
+      <a href="<%= it.href %>" class="tab<%= navMatch(it) ? ' active' : '' %>"><%= it.label %></a>
+    <% }) %>
+  </div>
+</nav>
