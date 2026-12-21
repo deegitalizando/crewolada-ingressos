@@ -368,6 +368,14 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
       arquivados: s.arquivados.map((a) => ({ ...a, encerradoEmLabel: formatDatetimeBrasiliaDisplay(a.encerradoEm) })),
       baseUrl: (process.env.BASE_URL || '').replace(/\/$/, ''),
       flash: req.query.ok || '',
+      waOk: req.query.waOk || '',
+      waErro: req.query.waErro || '',
+      waLotes: (() => {
+        const fila = require('./waFila').resumo(store.load());
+        return fila.lotes.filter((l) => l.origem === `sorteio-${s.slug}`).slice(0, 5)
+          .map((l) => ({ ...l, criadoEmLabel: formatDatetimeBrasiliaDisplay(l.criadoEm) }));
+      })(),
+      waFila: (() => { const f = require('./waFila').resumo(store.load()); return { pendentes: f.pendentes, motivoEspera: f.motivoEspera, pausado: f.cfg.pausado }; })(),
     });
   }));
 
@@ -431,6 +439,37 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
       x.aberto = true;
     });
     res.redirect(back(s, 'novo'));
+  }));
+
+  // WhatsApp to the people signed up: one individual message each, through the
+  // protected queue (src/waFila.js: one at a time, daily window and limit,
+  // several versions of the text, opt-outs skipped, e-mail sent along).
+  app.post('/admin/sorteios/:slug/whatsapp', requireAdminAuth, withSorteio(async (req, res, s, principal) => {
+    const volta = (k, msg) => res.redirect(`/admin/sorteios/${s.slug}?${k}=${encodeURIComponent(msg)}#whatsapp`);
+    let mensagem = String(req.body.mensagem || '').trim().slice(0, 2000);
+    if (!mensagem) return volta('waErro', 'Escreva a mensagem.');
+    // Double braces so the AI rewording keeps the variables.
+    mensagem = mensagem.replace(/(^|[^{]){\s*(\w+)\s*}(?!})/g, '$1{{$2}}');
+    const publico = ['todos', 'nao-ganhadores', 'ganhadores'].includes(req.body.publico) ? req.body.publico : 'todos';
+    const won = new Set(s.ganhadores.map((g) => g.inscritoId));
+    const width = digitsFor(s);
+    const lista = Object.values(s.inscritos).filter((i) => (publico === 'todos') || (publico === 'ganhadores' ? won.has(i.id) : !won.has(i.id)));
+    if (!lista.length) return volta('waErro', 'Ninguém para receber com essa escolha.');
+    const base = (process.env.BASE_URL || '').replace(/\/$/, '');
+    const r = await require('./waFila').enfileirar({
+      origem: `sorteio-${s.slug}`,
+      titulo: `Sorteio · ${s.titulo}`,
+      template: mensagem,
+      destinatarios: lista.map((i) => ({
+        nome: i.nome,
+        whatsapp: i.whatsapp ? (i.whatsapp.length <= 11 ? `55${i.whatsapp}` : i.whatsapp) : '',
+        email: i.email,
+        vars: { numero: fmtNumero(i.numero, width), instagram: i.instagram ? `@${i.instagram}` : '' },
+      })),
+      varsBase: { sorteio: s.titulo, premio: s.premio || '', link: `${base}${publicPath(s, principal)}` },
+    });
+    await store.withDb((db) => { const x = getSorteio(db, s.slug); if (x) x.ultimaMensagemWa = String(req.body.mensagem || '').trim().slice(0, 2000); });
+    return volta('waOk', `${r.fila} mensage${r.fila === 1 ? 'm' : 'ns'} na fila do WhatsApp, uma para cada pessoa${r.emailSo ? `, ${r.emailSo} só por e-mail (sem WhatsApp)` : ''}${r.ignorados ? `, ${r.ignorados} pediram para não receber` : ''}.`);
   }));
 
   app.get('/admin/sorteios/:slug/exportar.csv', requireAdminAuth, withSorteio((req, res, s) => {
