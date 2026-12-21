@@ -60,7 +60,14 @@
       <p class="hint" style="margin-top:0; text-align:left">Manda o link da pesquisa (<strong><%= envio.link %></strong>) por WhatsApp e e-mail para os compradores do evento escolhido. O WhatsApp entra na <a href="/admin/mensagens#protecao" style="color:var(--accent)">fila protegida</a> (uma mensagem a cada ~<%= Math.round(envio.fila.cfg.intervaloSeg / 60 * 10) / 10 %> min, das <%= envio.fila.cfg.janelaInicio %>h às <%= envio.fila.cfg.janelaFim %>h, até <%= envio.fila.cfg.limiteDiario %> por dia, cada pessoa com uma versão diferente do texto) e o e-mail vai junto. Quem não tem WhatsApp recebe só o e-mail, na hora. Quem pediu para sair não recebe.</p>
       <% if (envioOk) { %><div class="alert" style="display:block; background:rgba(46,160,67,.15); border-color:rgba(46,160,67,.5)">✅ Pesquisa enviada: <%= envioOk %></div><% } %>
       <% if (envioErro) { %><div class="alert" style="display:block">⚠️ <%= envioErro %></div><% } %>
-      <% if (envio.fila.pendentes) { %><p class="hint" style="text-align:left">Já há <%= envio.fila.pendentes %> mensagem(ns) esperando na fila do WhatsApp; esta entra depois delas.</p><% } %>
+      <% const fw = envio.fila; %>
+      <% if (fw.cfg.pausado) { %><div class="alert" style="display:block">⏸️ A fila do WhatsApp está <strong>pausada</strong>, então nada sai. <a href="/admin/mensagens#protecao" style="color:inherit">Retomar em Mensagens</a></div><% } %>
+      <% if (fw.pausaMassa) { %><div class="alert" style="display:block">⏸️ Envios em massa pausados automaticamente: <%= fw.pausaMassa.motivo %>. <a href="/admin/automacoes?aba=disparos" style="color:inherit">Ver e liberar</a></div><% } %>
+      <% if (fw.pendentes) { %>
+        <p class="hint" style="text-align:left">📤 <strong><%= fw.pendentes %></strong> mensagem(ns) na fila do WhatsApp · <%= fw.enviadosHoje %> enviada(s) hoje<%= fw.falhas ? ` · ${fw.falhas} com falha` : '' %>.
+          <% if (fw.motivoEspera) { %>Agora esperando: <strong><%= fw.motivoEspera %></strong>.<% } else if (fw.proximoEnvioEm && Date.parse(fw.proximoEnvioEm) > Date.now()) { %>Próxima mensagem: <%= fmt(fw.proximoEnvioEm) %>.<% } %>
+          Atualize a página para acompanhar.</p>
+      <% } %>
 
       <form method="POST" action="/admin/pesquisa/envio" class="form" id="envio-form">
         <input type="hidden" name="filtros" value="1" />
