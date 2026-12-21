@@ -453,33 +453,83 @@ function adminWhatsappLink(o) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(buildMensagem(o))}`;
 }
 
-// Same n8n webhook that delivers tickets/receipts (PDF attached), so the
-// e-mail goes out from the Crewolada Gmail and WhatsApp from the instance.
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+// WhatsApp: straight through the Evolution API chip (/admin/automacoes), with
+// the PDF attached. The ticket n8n workflow used before answered 200 but only
+// sends WhatsApp for ticket resends, so quotes were marked as sent and never left.
+async function sendOrcamentoWhatsapp(o, config) {
+  const automacoes = require('./automacoes');
+  const cfg = automacoes.getState(store.load()).config.whatsapp;
+  if (!cfg.evolutionUrl || !cfg.apiKey || !cfg.instancia) throw new Error('O WhatsApp (Evolution API) não está configurado em Automações.');
+  const pdf = await buildOrcamentoPdf(o, config);
+  try {
+    const r = await automacoes.waRequest(cfg, 'post', 'message/sendMedia', {
+      number: normalizePhone(o.cliente.whatsapp),
+      mediatype: 'document',
+      mimetype: 'application/pdf',
+      media: pdf.toString('base64'),
+      fileName: fileNameFor(o),
+      caption: buildMensagem(o),
+    });
+    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error).slice(0, 200));
+  } catch (err) {
+    throw new Error(automacoes.apiError ? automacoes.apiError(err) : err.message);
+  }
+}
+
+// E-mail: the Gmail webhook used by the e-mail campaigns (it delivers HTML; the
+// ticket workflow's e-mail was accepted but never arrived). The PDF goes as a link.
+function whatsappConfigurado() {
+  const c = require('./automacoes').getState(store.load()).config.whatsapp;
+  return Boolean(c.evolutionUrl && c.apiKey && c.instancia);
+}
+
+const emailWebhookUrl = () => process.env.N8N_EMAIL_CAMPANHA_WEBHOOK_URL || 'https://n8n-n8n.wmbyj1.easypanel.host/webhook/crewolada-email-campanha';
+
+function buildEmailHtml(o, config) {
+  const marca = MARCAS[o.marca] || MARCAS.djdee;
+  const totals = calcTotals(o);
+  const base = String(process.env.BASE_URL || 'https://crewolada.com').replace(/\/$/, '');
+  const paras = buildMensagem(o).split(/\n\n+/).filter((p) => !/^Ver o PDF:/.test(p))
+    .map((p) => `<p style="margin:0 0 14px;color:#e8e2d6;font-size:15px;line-height:1.55">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const itens = (o.itens || []).map((it) => `<tr><td style="padding:7px 0;color:#e8e2d6;font-size:14px;border-bottom:1px solid #2a2a2a">${esc(it.descricao)}</td><td align="right" style="padding:7px 0;color:#e8e2d6;font-size:14px;border-bottom:1px solid #2a2a2a;white-space:nowrap">${brl(Number(it.qtd || 1) * Number(it.valor || 0))}</td></tr>`).join('');
+  const contato = [config.whatsapp && `WhatsApp ${esc(config.whatsapp)}`, config.instagram && esc(config.instagram), config.site && esc(config.site)].filter(Boolean).join(' · ');
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orçamento ${esc(o.numero)}</title></head>
+<body style="margin:0;padding:0;background:#000"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#000"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#121212;border:1px solid #3a2e14;border-radius:14px;overflow:hidden;font-family:Segoe UI,Helvetica,Arial,sans-serif">
+<tr><td align="center" style="padding:22px 20px 6px"><img src="${base}/img/logo.jpg" width="64" height="64" alt="Crewolada" style="border-radius:50%;display:block"></td></tr>
+<tr><td align="center" style="padding:6px 28px 18px"><div style="color:#f4b942;font-size:12px;font-weight:800;letter-spacing:.12em">${esc(marca.titulo)}</div><div style="color:#fff;font-size:24px;font-weight:800">Orçamento ${esc(o.numero)}</div></td></tr>
+<tr><td style="padding:0 28px">${paras}</td></tr>
+<tr><td style="padding:4px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${itens}
+<tr><td style="padding:12px 0 0;color:#fff;font-size:16px;font-weight:800">TOTAL</td><td align="right" style="padding:12px 0 0;color:#f4b942;font-size:20px;font-weight:800">${brl(totals.total)}</td></tr></table></td></tr>
+<tr><td align="center" style="padding:24px 28px 8px"><a href="${esc(publicUrl(o))}" style="display:inline-block;background:#f4b942;color:#1a1200;text-decoration:none;font-weight:800;font-size:15px;text-transform:uppercase;padding:15px 28px;border-radius:10px">Ver orçamento em PDF</a></td></tr>
+<tr><td align="center" style="padding:14px 28px 24px;color:#77716a;font-size:12px">${contato}</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+async function sendOrcamentoEmail(o, config) {
+  const marca = MARCAS[o.marca] || MARCAS.djdee;
+  let data;
+  try {
+    ({ data } = await axios.post(emailWebhookUrl(), {
+      email: o.cliente.email,
+      nome: o.cliente.nome,
+      assunto: `Orçamento ${o.numero} - ${marca.label}`,
+      html: buildEmailHtml(o, config),
+      texto: buildMensagem(o),
+    }, { timeout: 30000 }));
+  } catch (err) {
+    throw new Error(err.response ? `o Gmail (n8n) respondeu ${err.response.status}` : err.message);
+  }
+  if (data && data.ok === false) throw new Error(data.erro || "o n8n recusou o envio");
+}
+
 async function sendOrcamento(o, config, canal) {
-  const webhookUrl = process.env.N8N_WEBHOOK_URL;
-  if (!webhookUrl) throw new Error('N8N_WEBHOOK_URL não configurada.');
   if (canal === 'email' && !o.cliente.email) throw new Error('O cliente não tem e-mail cadastrado.');
   if (canal === 'whatsapp' && !o.cliente.whatsapp) throw new Error('O cliente não tem WhatsApp cadastrado.');
-  const marca = MARCAS[o.marca] || MARCAS.djdee;
-  const pdf = await buildOrcamentoPdf(o, config);
-  await axios.post(
-    webhookUrl,
-    {
-      nome: o.cliente.nome,
-      email: o.cliente.email,
-      nomeLote: `Orçamento ${marca.label}`,
-      codigo: o.numero,
-      numeroSorteio: '',
-      whatsapp: o.cliente.whatsapp ? normalizePhone(o.cliente.whatsapp) : '',
-      pdfBase64: pdf.toString('base64'),
-      fileName: fileNameFor(o),
-      mensagemPersonalizada: buildMensagem(o),
-      assunto: `Orçamento ${o.numero} - ${marca.label}`,
-      origem: 'orcamento',
-      canal,
-    },
-    { timeout: 20000 }
-  );
+  if (canal === 'whatsapp') return sendOrcamentoWhatsapp(o, config);
+  return sendOrcamentoEmail(o, config);
 }
 
 // Sends through every channel the client has (or the ones asked for) and
@@ -497,8 +547,7 @@ async function sendOrcamentoCanais(orcId, canais) {
       enviados.push(canal);
     } catch (err) {
       console.error(`Erro ao enviar orçamento ${o.numero} (${canal}):`, err.message);
-      const known = /^(O cliente|N8N_WEBHOOK_URL)/.test(err.message);
-      falhas.push({ canal, erro: known ? err.message : 'Não foi possível enviar agora.' });
+      falhas.push({ canal, erro: err.message });
     }
   }
   if (enviados.length) {
@@ -639,7 +688,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
       marcas: MARCAS,
       statusList: STATUS,
       config: getConfig(db),
-      n8nOk: Boolean(process.env.N8N_WEBHOOK_URL),
+      n8nOk: whatsappConfigurado(),
     });
   }
 
@@ -840,7 +889,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
       existentes,
       marcas: MARCAS,
       error,
-      n8nOk: Boolean(process.env.N8N_WEBHOOK_URL),
+      n8nOk: whatsappConfigurado(),
     });
   }
 
@@ -912,8 +961,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
         await sendOrcamento(o, getConfig(db), canal);
       } catch (err) {
         console.error(`Erro ao enviar orçamento ${o.numero}:`, err.message);
-        const known = /^(O cliente|N8N_WEBHOOK_URL)/.test(err.message);
-        return res.status(known ? 400 : 502).json({ error: known ? err.message : 'Não foi possível enviar agora. Tente novamente.' });
+        return res.status(/^O cliente/.test(err.message) ? 400 : 502).json({ error: err.message });
       }
     }
 

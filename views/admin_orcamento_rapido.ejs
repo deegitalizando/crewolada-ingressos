@@ -103,7 +103,7 @@
           <label><input type="checkbox" name="canal" value="email" <%= c.email ? 'checked' : 'disabled' %> />
             <span>E-mail<small><%= c.email || 'não informado' %></small></span></label>
         </div>
-        <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ N8N_WEBHOOK_URL não está configurada: o orçamento é criado, mas o envio automático vai falhar.</p><% } %>
+        <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ O WhatsApp (Evolution API) não está configurado em Automações: o envio pelo WhatsApp vai falhar.</p><% } %>
 
         <button type="submit" id="go" style="margin-top:18px">Criar e enviar orçamento</button>
         <p class="hint" style="margin-bottom:0">Condições de pagamento, validade e observações saem do padrão. Precisa de mais detalhes?
