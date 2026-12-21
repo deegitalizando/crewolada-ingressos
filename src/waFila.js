@@ -192,7 +192,7 @@ function primeiroNome(nome) {
 async function enfileirar({ origem, titulo, template, destinatarios, varsBase = {} }) {
   const cfg = getConfig(store.load());
   const versoes = await gerarVersoes(template, cfg);
-  if (!versoes.length) return { fila: 0, emailSo: 0, ignorados: 0 };
+  if (!versoes.length) return { fila: 0, emailSo: 0, ignorados: 0, loteId: null };
   const loteId = crypto.randomUUID();
   const ordem = versoes.map((_, i) => i).sort(() => Math.random() - 0.5);
   let k = 0;
@@ -245,7 +245,32 @@ async function enfileirar({ origem, titulo, template, destinatarios, varsBase = 
     }
   }
   wake();
-  return { ...result, emailSo: emailSo.length };
+  return { ...result, emailSo: emailSo.length, loteId };
+}
+
+// Cancels what is still waiting in one send, leaving the rest of the queue alone.
+// For a survey send, whoever had not got it yet is unmarked, so a new survey
+// send can reach them again (src/pesquisa.js keeps that list).
+async function cancelarLote(loteId) {
+  let cancelados = 0;
+  await store.withDb((db) => {
+    db.waEnvio = getFila(db);
+    const lote = db.waEnvio.lotes.find((l) => l.id === loteId);
+    const tirar = new Set();
+    db.waEnvio.itens.forEach((i) => {
+      if (i.loteId !== loteId || i.status !== 'pendente') return;
+      i.status = 'cancelado';
+      cancelados += 1;
+      const d = String(i.whatsapp || '').replace(/\D/g, '');
+      if (d) tirar.add(`f:${d.length > 11 && d.startsWith('55') ? d.slice(2) : d}`);
+      if (i.email) tirar.add(`e:${String(i.email).trim().toLowerCase()}`);
+    });
+    if (lote && lote.origem === 'pesquisa' && db.pesquisaEnvio && Array.isArray(db.pesquisaEnvio.enviados)) {
+      db.pesquisaEnvio.enviados = db.pesquisaEnvio.enviados.filter((k) => !tirar.has(k));
+    }
+  });
+  wake();
+  return cancelados;
 }
 
 function proximaEspera(cfg) {
@@ -335,7 +360,7 @@ function resumo(db) {
     duracaoMin: Math.round((pendentes * cfg.intervaloSeg) / 60),
     porDia,
     dias: porDia ? Math.ceil(pendentes / porDia) : 0,
-    lotes: f.lotes.slice(0, 10).map((l) => {
+    lotes: f.lotes.slice(0, 20).map((l) => {
       const its = f.itens.filter((i) => i.loteId === l.id);
       return { ...l, enviados: its.filter((i) => i.status === 'enviado').length, pendentes: its.filter((i) => i.status === 'pendente').length, falhas: its.filter((i) => i.status === 'falha').length };
     }),
@@ -350,6 +375,12 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
     });
     wake();
     res.redirect('/admin/mensagens?saved=1#protecao');
+  });
+
+  app.post('/api/admin/whatsapp-envio/lote/:id/cancelar', requireAdminAuth, async (req, res) => {
+    await cancelarLote(req.params.id);
+    const volta = req.body.volta === 'pesquisa' ? '/admin/pesquisa?envioOk=' + encodeURIComponent('Envio cancelado: quem ainda não tinha recebido saiu da fila.') + '#enviar' : '/admin/mensagens?saved=1#protecao';
+    res.redirect(volta);
   });
 
   app.post('/api/admin/whatsapp-envio/:acao', requireAdminAuth, async (req, res) => {
@@ -378,6 +409,6 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
 
 module.exports = {
   acordar: wake,
-  enfileirar, startWaFilaScheduler, registerWaFilaRoutes, resumo, getConfig,
+  enfileirar, cancelarLote, startWaFilaScheduler, registerWaFilaRoutes, resumo, getConfig,
   _internals: { versoesLocais, gerarVersoes, dentroDaJanela, proximaEspera, tick },
 };

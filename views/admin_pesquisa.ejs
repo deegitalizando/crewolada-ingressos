@@ -94,10 +94,17 @@
       <% if (envio.historico.length) { %>
         <div class="table-wrap" style="margin-top:16px">
           <table>
-            <thead><tr><th>Quando</th><th>Evento</th><th>Pessoas</th><th>WhatsApp + e-mail</th><th>Só e-mail</th></tr></thead>
+            <thead><tr><th>Quando</th><th>Evento</th><th>Pessoas</th><th>Só e-mail</th><th>WhatsApp enviados</th><th>Na fila</th><th></th></tr></thead>
             <tbody>
               <% envio.historico.forEach(function(h) { %>
-                <tr><td><%= fmt(h.em) %></td><td><%= h.evento %></td><td><%= h.total %></td><td><%= h.whatsapp %></td><td><%= h.soEmail %></td></tr>
+                <tr><td><%= fmt(h.em) %></td><td><%= h.evento %></td><td><%= h.total %></td><td><%= h.soEmail %></td>
+                  <td><%= h.lote ? h.lote.enviados : '-' %></td><td><%= h.lote ? h.lote.pendentes : '-' %></td>
+                  <td><% if (h.lote && h.lote.pendentes) { %>
+                    <form action="/api/admin/whatsapp-envio/lote/<%= h.lote.id %>/cancelar" method="POST" onsubmit="return confirm('Cancelar as <%= h.lote.pendentes %> mensagens deste envio que ainda estão na fila? O resto da fila continua.')">
+                      <input type="hidden" name="volta" value="pesquisa" />
+                      <button type="submit" class="btn-secondary" style="margin:0; width:auto; padding:5px 10px; font-size:12px">Cancelar este envio</button>
+                    </form>
+                  <% } %></td></tr>
               <% }) %>
             </tbody>
           </table>
