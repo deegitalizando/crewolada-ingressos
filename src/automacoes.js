@@ -351,6 +351,22 @@ async function envioEmMassa(numero, texto, mediaUrl) {
   }
 }
 
+// The admin started or resumed a send by hand: it should go out now, not after
+// the start-of-day delay, a leftover pause or a cached "disconnected" state.
+// The minimum gap between two bulk messages still holds.
+async function liberarMassa() {
+  falhasSeguidas = 0;
+  estadoCache.em = 0;
+  await store.withDb((db) => {
+    db.automacoes = db.automacoes || {};
+    delete db.automacoes.pausaMassa;
+    const e = (db.automacoes.ritmoEstado = db.automacoes.ritmoEstado || {});
+    e.dia = diaHoje();
+    e.liberadoEm = 0;
+    e.motivo = '';
+  });
+}
+
 async function pausarMassa(motivo) {
   await store.withDb((db) => {
     db.automacoes = db.automacoes || {};
@@ -359,11 +375,6 @@ async function pausarMassa(motivo) {
   console.warn(`[automacoes] envios em massa pausados: ${motivo}`);
 }
 
-async function liberarMassa() {
-  falhasSeguidas = 0;
-  estadoCache.em = 0;
-  await store.withDb((db) => { if (db.automacoes) delete db.automacoes.pausaMassa; });
-}
 
 // Creates the instance when it doesn't exist yet and returns its QR Code.
 async function qrEvolution(c, webhookUrl) {
@@ -1004,7 +1015,7 @@ module.exports = {
   // shared with the WhatsApp sweep (src/varreduraWa.js)
   getState, waRequest, waText, apiError, renderText, firstName, telefoneDoLid, pareceLid,
   // shared bulk-send gate (src/waFila.js)
-  envioEmMassa, rodapeOficialTexto, MIN_GAP_MS, limiteDoDia, embaralhar,
+  envioEmMassa, liberarMassa, rodapeOficialTexto, MIN_GAP_MS, limiteDoDia, embaralhar,
   // exported for tests
   _internals: { matchesRule, findRule, parseLista, renderText, dentroDaJanela, norm },
 };

@@ -394,6 +394,7 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
       template: mensagem,
       destinatarios: destinatarios.map((p) => ({ nome: p.nome, whatsapp: p.whatsapp, email: p.email })),
       varsBase: { link: linkPesquisa(), evento: nomeEvento },
+      imediato: true,
     });
 
     const now = new Date().toISOString();

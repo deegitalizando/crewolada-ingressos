@@ -9,8 +9,9 @@ const { renderTemplate } = require('./templates');
 //
 // What gets a WhatsApp number banned is a burst of identical messages to many
 // people at a machine pace. So every mass send goes through this queue:
-//   - one message at a time, every `intervaloSeg` (default 2 min, editable),
-//     with random +/- `variacaoPct` so the rhythm is never mechanical;
+//   - one message at a time, after a random wait between `intervaloMinSeg` and
+//     `intervaloMaxSeg` (default 1 to 4 min, editable), now and then longer, so
+//     the rhythm is never mechanical;
 //   - only inside the daily window (default 9h-21h Brasilia) and up to
 //     `limiteDiario` messages a day; what doesn't fit waits for the next window;
 //   - several different versions of each message: written by the admin with
@@ -30,8 +31,8 @@ const TICK_MS = 15000;
 const MAX_ITENS = 4000;
 
 const DEFAULTS = {
-  intervaloSeg: 120,
-  variacaoPct: 20,
+  intervaloMinSeg: 60,
+  intervaloMaxSeg: 240,
   janelaInicio: 9,
   janelaFim: 21,
   limiteDiario: 150,
@@ -46,11 +47,18 @@ const int = (v, min, max, d) => {
   return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : d;
 };
 
+// Random wait between min and max (seconds). intervaloSeg is the average, used
+// for the panel's estimates.
+function intervalo(minRaw, maxRaw, d) {
+  const min = int(minRaw, 60, 3600, d.intervaloMinSeg);
+  const max = Math.max(min, int(maxRaw, 60, 7200, d.intervaloMaxSeg));
+  return { intervaloMinSeg: min, intervaloMaxSeg: max, intervaloSeg: Math.round((min + max) / 2) };
+}
+
 function getConfig(db) {
   const c = (db.waEnvio && db.waEnvio.config) || {};
   return {
-    intervaloSeg: int(c.intervaloSeg, 60, 3600, DEFAULTS.intervaloSeg),
-    variacaoPct: int(c.variacaoPct, 0, 60, DEFAULTS.variacaoPct),
+    ...intervalo(c.intervaloMinSeg, c.intervaloMaxSeg, DEFAULTS),
     janelaInicio: int(c.janelaInicio, 0, 23, DEFAULTS.janelaInicio),
     janelaFim: int(c.janelaFim, 0, 24, DEFAULTS.janelaFim) % 24,
     limiteDiario: int(c.limiteDiario, 1, 2000, DEFAULTS.limiteDiario),
@@ -63,8 +71,7 @@ function getConfig(db) {
 
 function parseConfig(body, atual) {
   return {
-    intervaloSeg: int(body.intervaloSeg, 60, 3600, atual.intervaloSeg),
-    variacaoPct: int(body.variacaoPct, 0, 60, atual.variacaoPct),
+    ...intervalo(body.intervaloMinSeg, body.intervaloMaxSeg, atual),
     janelaInicio: int(body.janelaInicio, 0, 23, atual.janelaInicio),
     janelaFim: int(body.janelaFim, 0, 24, atual.janelaFim) % 24,
     limiteDiario: int(body.limiteDiario, 1, 2000, atual.limiteDiario),
@@ -150,7 +157,7 @@ async function versoesIa(texto, n) {
 // The versions for one send: the admin's own (|||) first, completed up to
 // `versoes` by the AI, or by local rewording if the AI fails.
 async function gerarVersoes(template, cfg) {
-  const proprias = splitVersoes(template);
+  const proprias = splitVersoes(duplasChaves(template));
   if (!proprias.length) return [];
   if (proprias.length >= cfg.versoes) return proprias;
   let extras = [];
@@ -164,6 +171,10 @@ async function gerarVersoes(template, cfg) {
   if (proprias.length + extras.length < cfg.versoes) {
     extras = extras.concat(versoesLocais(proprias[0], cfg.versoes + 1).slice(1));
   }
+  // A rewording that lost a placeholder ({{nome}}, {{link}}...) is dropped: the
+  // local one can eat a short line whole along with the greeting.
+  const vars = (String(proprias[0]).match(/{{\s*\w+\s*}}/g) || []).map((v) => v.replace(/\s/g, ''));
+  extras = extras.filter((v) => vars.every((p) => v.replace(/\s/g, '').includes(p)));
   return [...new Set([...proprias, ...extras])].slice(0, Math.max(cfg.versoes, proprias.length));
 }
 
@@ -191,7 +202,9 @@ function primeiroNome(nome) {
   return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : '';
 }
 
-async function enfileirar({ origem, titulo, template, destinatarios, varsBase = {} }) {
+// imediato: a send the admin started by hand. Its items go before what is already
+// waiting and the first one goes out in seconds (no start-of-day delay).
+async function enfileirar({ origem, titulo, template, destinatarios, varsBase = {}, imediato = false }) {
   const cfg = getConfig(store.load());
   const versoes = await gerarVersoes(template, cfg);
   if (!versoes.length) return { fila: 0, emailSo: 0, ignorados: 0, loteId: null };
@@ -223,11 +236,12 @@ async function enfileirar({ origem, titulo, template, destinatarios, varsBase = 
       if (optout.has(numero)) { ignorados += 1; return; }
       db.waEnvio.itens.push({
         id: crypto.randomUUID(), loteId, nome: d.nome || '', whatsapp: numero, email: d.email || '',
-        mensagem: render(d), status: 'pendente', criadoEm: agora,
+        mensagem: render(d), status: 'pendente', criadoEm: agora, ...(imediato ? { prioridade: true } : {}),
       });
       fila += 1;
     });
     db.waEnvio.lotes.unshift({ id: loteId, origem, titulo, total: fila, versoes, criadoEm: agora });
+    if (imediato && fila) db.waEnvio.proximoEnvioEm = null;
     db.waEnvio.lotes = db.waEnvio.lotes.slice(0, 50);
     // Old finished items go first when the list gets long.
     if (db.waEnvio.itens.length > MAX_ITENS) {
@@ -246,6 +260,7 @@ async function enfileirar({ origem, titulo, template, destinatarios, varsBase = 
       console.error(`[waFila] falha no e-mail para ${d.email}:`, err.message);
     }
   }
+  if (imediato && result.fila) await require('./automacoes').liberarMassa();
   wake();
   return { ...result, emailSo: emailSo.length, loteId };
 }
@@ -275,10 +290,13 @@ async function cancelarLote(loteId) {
   return cancelados;
 }
 
+// Uneven on purpose: any value between min and max, and about 1 in 8 times a
+// longer break (up to twice the max), like a person who stopped for a moment.
 function proximaEspera(cfg) {
-  const base = cfg.intervaloSeg * 1000;
-  const delta = base * (cfg.variacaoPct / 100);
-  return Math.round(base - delta + Math.random() * 2 * delta);
+  const min = cfg.intervaloMinSeg * 1000;
+  const max = cfg.intervaloMaxSeg * 1000;
+  if (Math.random() < 0.125) return Math.round(max + Math.random() * max);
+  return Math.round(min + Math.random() * (max - min));
 }
 
 async function tick() {
@@ -288,7 +306,8 @@ async function tick() {
     const db = store.load();
     const cfg = getConfig(db);
     const f = getFila(db);
-    const item = f.itens.find((i) => i.status === 'pendente');
+    // Sends started by hand (e.g. the survey) jump ahead of what was already waiting.
+    const item = f.itens.find((i) => i.status === 'pendente' && i.prioridade) || f.itens.find((i) => i.status === 'pendente');
     const agora = Date.now();
     ultimaVerificacao = agora;
     // Every reason to hold the queue is shown in the panel, so a stopped queue always says why.
@@ -398,12 +417,14 @@ function registerWaFilaRoutes(app, { requireAdminAuth }) {
       db.waEnvio = getFila(db);
       const cfg = getConfig(db);
       if (acao === 'pausar') db.waEnvio.config = { ...cfg, pausado: true };
-      if (acao === 'retomar') db.waEnvio.config = { ...cfg, pausado: false };
+      if (acao === 'retomar') { db.waEnvio.config = { ...cfg, pausado: false }; db.waEnvio.proximoEnvioEm = null; }
       if (acao === 'cancelar') db.waEnvio.itens.forEach((i) => { if (i.status === 'pendente') i.status = 'cancelado'; });
       if (acao === 'reenviar-falhas') db.waEnvio.itens.forEach((i) => { if (i.status === 'falha') { i.status = 'pendente'; delete i.erro; } });
     });
+    // Resuming by hand means "send now": no start-of-day delay or leftover auto-pause.
+    if (acao === 'retomar') await require('./automacoes').liberarMassa();
     wake();
-    res.redirect('/admin/mensagens?saved=1#protecao');
+    res.redirect(req.body.volta === 'pesquisa' ? '/admin/pesquisa#enviar' : '/admin/mensagens?saved=1#protecao');
   });
 
   // "Gerar versões" button next to each message box.
