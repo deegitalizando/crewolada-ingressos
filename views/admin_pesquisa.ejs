@@ -55,6 +55,50 @@
       <% } %>
     </main>
 
+    <main class="card" id="enviar">
+      <h3 style="margin-top:0">Enviar a pesquisa para quem comprou ingresso</h3>
+      <p class="hint" style="margin-top:0; text-align:left">Manda o link da pesquisa (<strong><%= envio.link %></strong>) por WhatsApp e e-mail para os compradores do evento escolhido. O WhatsApp entra na <a href="/admin/mensagens#protecao" style="color:var(--accent)">fila protegida</a> (uma mensagem a cada ~<%= Math.round(envio.fila.cfg.intervaloSeg / 60 * 10) / 10 %> min, das <%= envio.fila.cfg.janelaInicio %>h às <%= envio.fila.cfg.janelaFim %>h, até <%= envio.fila.cfg.limiteDiario %> por dia, cada pessoa com uma versão diferente do texto) e o e-mail vai junto. Quem não tem WhatsApp recebe só o e-mail, na hora. Quem pediu para sair não recebe.</p>
+      <% if (envioOk) { %><div class="alert" style="display:block; background:rgba(46,160,67,.15); border-color:rgba(46,160,67,.5)">✅ Pesquisa enviada: <%= envioOk %></div><% } %>
+      <% if (envioErro) { %><div class="alert" style="display:block">⚠️ <%= envioErro %></div><% } %>
+      <% if (envio.fila.pendentes) { %><p class="hint" style="text-align:left">Já há <%= envio.fila.pendentes %> mensagem(ns) esperando na fila do WhatsApp; esta entra depois delas.</p><% } %>
+
+      <form method="POST" action="/admin/pesquisa/envio" class="form" id="envio-form">
+        <input type="hidden" name="filtros" value="1" />
+        <label>Evento
+          <select name="evento">
+            <% envio.eventos.forEach(function(ev) { %>
+              <option value="<%= ev.id %>" <%= ev.atual ? 'selected' : '' %>><%= ev.name %> (<%= ev.dateLabel %> · <%= ev.pedidos %> pedidos)</option>
+            <% }) %>
+            <option value="">Todos os eventos</option>
+          </select>
+        </label>
+        <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="acompanhantes" checked /> Incluir os acompanhantes (nome no ingresso de outra pessoa)</label>
+        <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="gratuitos" /> Incluir cortesias e inscrições gratuitas</label>
+        <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="pularRespondidos" checked /> Não enviar para quem já respondeu a pesquisa</label>
+        <label class="radio-row" style="padding:4px 0"><input type="checkbox" name="pularJaEnviados" checked /> Não enviar para quem já recebeu a pesquisa num envio anterior</label>
+        <div class="hint" id="envio-previa" style="margin:6px 0 10px; color:var(--accent); text-align:left">Calculando…</div>
+        <label>Mensagem
+          <textarea name="mensagem" rows="5" required><%= envio.mensagemPadrao %></textarea>
+        </label>
+        <p class="hint" style="margin:0; text-align:left">Use <code>{nome}</code> (primeiro nome), <code>{evento}</code> e <code>{link}</code> (o link da pesquisa; se tirar, ele é colocado no fim). Para escrever outras versões você mesmo, separe com <code>|||</code>.</p>
+        <button type="submit" id="envio-btn">Enviar pesquisa</button>
+      </form>
+
+      <% if (envio.historico.length) { %>
+        <div class="table-wrap" style="margin-top:16px">
+          <table>
+            <thead><tr><th>Quando</th><th>Evento</th><th>Pessoas</th><th>WhatsApp + e-mail</th><th>Só e-mail</th></tr></thead>
+            <tbody>
+              <% envio.historico.forEach(function(h) { %>
+                <tr><td><%= fmt(h.em) %></td><td><%= h.evento %></td><td><%= h.total %></td><td><%= h.whatsapp %></td><td><%= h.soEmail %></td></tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <p class="hint" style="text-align:left">O andamento de cada envio aparece em <a href="/admin/mensagens#protecao" style="color:var(--accent)">Mensagens &gt; Proteção do WhatsApp</a>.</p>
+      <% } %>
+    </main>
+
     <% if (s.total > 0) { %>
     <section class="p-grid" style="margin:0 16px">
       <% s.blocks.forEach(function(b) { %>
@@ -132,6 +176,34 @@
   </div>
 
   <script>
+    (function () {
+      var form = document.getElementById('envio-form');
+      if (!form) return;
+      var out = document.getElementById('envio-previa');
+      var btn = document.getElementById('envio-btn');
+      var total = 0;
+      function atualizar() {
+        out.textContent = 'Calculando…';
+        fetch('/admin/pesquisa/envio/previa', { method: 'POST', body: new URLSearchParams(new FormData(form)), credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            total = d.total;
+            var partes = [d.total + ' pessoa(s) vão receber: ' + d.comWhatsapp + ' por WhatsApp + e-mail, ' + d.soEmail + ' só por e-mail.'];
+            if (d.puladosRespondidos) partes.push(d.puladosRespondidos + ' já responderam e ficam de fora.');
+            if (d.puladosJaEnviados) partes.push(d.puladosJaEnviados + ' já receberam antes e ficam de fora.');
+            if (d.exemplo.length) partes.push('Ex.: ' + d.exemplo.join(', ') + (d.total > d.exemplo.length ? '…' : ''));
+            out.textContent = partes.join(' ');
+            btn.textContent = 'Enviar pesquisa para ' + d.total + ' pessoa(s)';
+            btn.disabled = d.total === 0;
+          })
+          .catch(function () { out.textContent = 'Não consegui calcular agora.'; });
+      }
+      form.addEventListener('change', function (e) { if (e.target.name !== 'mensagem') atualizar(); });
+      form.addEventListener('submit', function (e) {
+        if (!confirm('Enviar a pesquisa para ' + total + ' pessoa(s)? As mensagens entram na fila do WhatsApp e não dá para desfazer as que já saíram.')) e.preventDefault();
+      });
+      atualizar();
+    })();
     var search = document.getElementById('p-search');
     if (search) {
       search.addEventListener('input', function (e) {
