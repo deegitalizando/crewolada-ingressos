@@ -174,6 +174,8 @@ async function gerarVersoes(template, cfg) {
 let nextWakeAt = 0;
 let running = false;
 let motivoEspera = '';
+let ultimaVerificacao = 0;
+const horaMinBrasilia = (ms) => new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 const wake = () => { nextWakeAt = 0; };
 
 function optoutSet(db) {
@@ -288,12 +290,16 @@ async function tick() {
     const f = getFila(db);
     const item = f.itens.find((i) => i.status === 'pendente');
     const agora = Date.now();
-    if (!item || cfg.pausado) { nextWakeAt = agora + 10 * 60000; return; }
+    ultimaVerificacao = agora;
+    // Every reason to hold the queue is shown in the panel, so a stopped queue always says why.
+    if (!item) { motivoEspera = ''; nextWakeAt = agora + 10 * 60000; return; }
+    if (cfg.pausado) { motivoEspera = 'fila pausada no painel (clique em "Retomar envios")'; nextWakeAt = agora + 60000; return; }
     const quando = Date.parse(f.proximoEnvioEm || 0) || 0;
-    if (quando > agora) { nextWakeAt = quando; return; }
-    if (!dentroDaJanela(cfg)) { nextWakeAt = agora + 5 * 60000; return; }
+    if (quando > agora) { motivoEspera = `intervalo entre mensagens (próxima às ${horaMinBrasilia(quando)})`; nextWakeAt = quando; return; }
+    if (!dentroDaJanela(cfg)) { motivoEspera = `fora do horário de envio (das ${cfg.janelaInicio}h às ${cfg.janelaFim}h)`; nextWakeAt = agora + 5 * 60000; return; }
     const hoje = diaBrasilia();
-    if ((f.enviosDia[hoje] || 0) >= require('./automacoes').limiteDoDia(cfg.limiteDiario, hoje)) { nextWakeAt = agora + 30 * 60000; return; }
+    const limiteHoje = require('./automacoes').limiteDoDia(cfg.limiteDiario, hoje);
+    if ((f.enviosDia[hoje] || 0) >= limiteHoje) { motivoEspera = `limite do dia atingido (${limiteHoje} mensagens); continua amanhã`; nextWakeAt = agora + 30 * 60000; return; }
 
     let status = 'enviado';
     let erro = '';
@@ -330,6 +336,7 @@ async function tick() {
     });
     nextWakeAt = Date.now() + espera;
   } catch (err) {
+    motivoEspera = `erro no envio: ${String(err.message || err).slice(0, 160)}`;
     console.error('[waFila] erro no envio:', err.message);
     nextWakeAt = Date.now() + 60000;
   } finally {
@@ -356,6 +363,8 @@ function resumo(db) {
     falhas: f.itens.filter((i) => i.status === 'falha').length,
     proximoEnvioEm: f.proximoEnvioEm,
     motivoEspera: pendentes ? motivoEspera : '',
+    // When the queue last looked for something to send (0 = not since the server started).
+    ultimaVerificacao: ultimaVerificacao ? new Date(ultimaVerificacao).toISOString() : null,
     pausaMassa: (db.automacoes || {}).pausaMassa || null,
     duracaoMin: Math.round((pendentes * cfg.intervaloSeg) / 60),
     porDia,
