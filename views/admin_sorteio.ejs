@@ -95,6 +95,44 @@
       <% }) %>
     </main>
 
+    <main class="card" id="whatsapp">
+      <h3 style="margin-top:0">Enviar WhatsApp para os inscritos</h3>
+      <% if (waOk) { %><div class="ok-msg"><%= waOk %></div><% } %>
+      <% if (waErro) { %><div class="alert"><%= waErro %></div><% } %>
+      <p class="hint" style="text-align:left; margin-top:0">Cada pessoa recebe a sua própria mensagem, no privado, pela fila protegida do WhatsApp (uma de cada vez, dentro do horário e do limite do dia, com versões diferentes do texto para não parecer disparo). Quem tem e-mail recebe também por e-mail. Quem pediu para sair não recebe.</p>
+      <% var padrao = s.ultimaMensagemWa || 'Oi {nome}! Aqui é da Crewolada 💛 Você está participando do {sorteio} com o número da sorte {numero}. O resultado sai ao vivo no nosso Instagram, fica de olho!'; %>
+      <form action="/admin/sorteios/<%= s.slug %>/whatsapp" method="POST" class="form" onsubmit="return confirm('Colocar essa mensagem na fila do WhatsApp para as pessoas escolhidas?')">
+        <label>Para quem
+          <select name="publico" style="width:100%; background:#1a1a1a; border:1px solid rgba(255,255,255,0.12); border-radius:10px; padding:12px 14px; color:var(--text); font-size:14px; font-family:inherit">
+            <option value="todos">Todos os inscritos (<%= inscritos.length %>)</option>
+            <option value="nao-ganhadores">Só quem não ganhou (<%= inscritos.length - inscritos.filter(function (i) { return ganhadores.some(function (g) { return g.inscritoId === i.id; }); }).length %>)</option>
+            <option value="ganhadores">Só os ganhadores (<%= ganhadores.length %>)</option>
+          </select>
+        </label>
+        <label>Mensagem
+          <textarea name="mensagem" class="regras" maxlength="2000" required><%= padrao %></textarea>
+        </label>
+        <p class="hint" style="text-align:left; margin:-4px 0 6px">Dá para usar: <code>{nome}</code> (primeiro nome), <code>{numero}</code> (número da sorte), <code>{instagram}</code>, <code>{sorteio}</code>, <code>{premio}</code> e <code>{link}</code> (link do sorteio).</p>
+        <button type="submit">📲 Enviar no WhatsApp para cada um</button>
+      </form>
+      <% if (waFila.pendentes) { %>
+        <p class="hint" style="text-align:left">Fila do WhatsApp agora: <%= waFila.pendentes %> mensage<%= waFila.pendentes === 1 ? 'm' : 'ns' %> esperando<%= waFila.pausado ? ' (fila pausada)' : '' %><%= waFila.motivoEspera ? ' · ' + waFila.motivoEspera : '' %>. <a href="/admin/mensagens#protecao" style="color:var(--accent)">Ver a fila</a></p>
+      <% } %>
+      <% if (waLotes.length) { %>
+        <h3 style="margin:18px 0 6px; font-size:14px">Envios deste sorteio</h3>
+        <% waLotes.forEach(function (l) { %>
+          <div class="win-row">
+            <div class="info"><strong><%= l.criadoEmLabel %></strong> &middot; <%= l.total %> na fila &middot; <span style="color:var(--ok)"><%= l.enviados %> enviadas</span> &middot; <%= l.pendentes %> esperando<%= l.falhas ? ' · ' + l.falhas + ' com falha' : '' %></div>
+            <% if (l.pendentes) { %>
+              <form action="/api/admin/whatsapp-envio/lote/<%= l.id %>/cancelar" method="POST" onsubmit="return confirm('Cancelar o que ainda não foi enviado neste envio?')">
+                <button type="submit" class="btn-secondary small-btn">Cancelar o resto</button>
+              </form>
+            <% } %>
+          </div>
+        <% }) %>
+      <% } %>
+    </main>
+
     <main class="card">
       <h3 style="margin-top:0">Configurações</h3>
       <form action="/admin/sorteios/<%= s.slug %>/config" method="POST" class="form">
@@ -136,7 +174,7 @@
               <tr data-search="<%= [i.numeroLabel, i.nome, i.email, i.whatsapp, i.instagram || ''].join(' ').toLowerCase() %>">
                 <td><strong style="color:var(--accent)"><%= i.numeroLabel %></strong></td>
                 <td><%= i.nome %></td>
-                <td><%= i.whatsapp %></td>
+                <td><a href="https://wa.me/55<%= i.whatsapp %>?text=<%= encodeURIComponent('Oi ' + (i.nome || '').split(' ')[0] + '! Aqui é da Crewolada 💛') %>" target="_blank" rel="noopener" style="color:var(--ok)" title="Abrir conversa no WhatsApp">💬 <%= i.whatsapp %></a></td>
                 <td><% if (i.instagram) { %><a href="https://instagram.com/<%= i.instagram %>" target="_blank" rel="noopener" style="color:var(--accent)">@<%= i.instagram %></a><% } %></td>
                 <td><%= i.email %></td>
                 <td><%= i.createdAtLabel %></td>
