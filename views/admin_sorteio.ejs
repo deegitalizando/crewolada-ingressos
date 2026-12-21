@@ -26,6 +26,9 @@
     .win-row .info { flex: 1; font-size: 13px; color: var(--text-dim); }
     .win-row .info strong { color: var(--text); font-size: 15px; }
     .small-btn { margin: 0; width: auto; padding: 5px 10px; font-size: 12px; }
+    .badge-main { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px; background: rgba(244,185,66,0.15); color: var(--accent); vertical-align: middle; }
+    .win-foto { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid var(--accent); }
+    .win-row a button { white-space: nowrap; }
     .ok-msg { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--ok); color: #bbf7d0; padding: 10px 14px; border-radius: 10px; font-size: 14px; margin-bottom: 14px; }
   </style>
 </head>
@@ -42,13 +45,16 @@
     <%- include('partials/admin_nav') %>
 
     <main class="card">
-      <h3 style="margin-top:0"><%= s.titulo %></h3>
+      <p style="margin:0 0 6px"><a href="/admin/sorteios" style="color:var(--text-dim); font-size:13px">&larr; Todos os sorteios</a></p>
+      <h3 style="margin-top:0"><%= s.titulo %><% if (principal) { %> <span class="badge-main">Principal</span><% } %></h3>
+      <% if (flash === 'criado') { %><div class="ok-msg">Sorteio criado. Divulgue o link abaixo.</div><% } %>
+      <% if (flash === 'nao-excluir') { %><div class="alert">O sorteio principal não pode ser excluído. Marque outro como principal antes.</div><% } %>
       <% if (flash === 'salvo') { %><div class="ok-msg">Configurações salvas.</div><% } %>
       <% if (flash === 'novo') { %><div class="ok-msg">Novo sorteio iniciado. O anterior foi arquivado lá embaixo.</div><% } %>
 
       <p class="hint" style="margin:0; text-align:left">Link para divulgar:</p>
       <div class="linkbox">
-        <code id="pub-link"><%= baseUrl || '' %>/sorteio</code>
+        <code id="pub-link"><%= baseUrl || '' %><%= link %></code>
         <button type="button" class="btn-secondary" id="copy-link">Copiar</button>
       </div>
       <p class="hint" style="margin:-6px 0 14px; text-align:left">Para saber de onde veio cada inscrição, acrescente <code>?o=stories</code>, <code>?o=grupo</code>...</p>
@@ -61,8 +67,8 @@
       </div>
 
       <div class="s-actions">
-        <a href="/admin/sorteio/roleta" target="_blank"><button type="button" class="btn-roleta">🎡 Abrir roleta (ao vivo)</button></a>
-        <a href="/admin/sorteio/exportar.csv"><button type="button" class="btn-secondary">Baixar inscritos (CSV)</button></a>
+        <a href="/admin/sorteios/<%= s.slug %>/roleta" target="_blank"><button type="button" class="btn-roleta">🎡 Abrir roleta (ao vivo)</button></a>
+        <a href="/admin/sorteios/<%= s.slug %>/exportar.csv"><button type="button" class="btn-secondary">Baixar inscritos (CSV)</button></a>
       </div>
     </main>
 
@@ -73,14 +79,16 @@
       <% } %>
       <% ganhadores.forEach(function(g) { %>
         <div class="win-row">
+          <% if (g.foto) { %><img class="win-foto" src="/admin/sorteios/foto/<%= encodeURIComponent(g.foto) %>?v=<%= encodeURIComponent(g.fotoEm || '') %>" alt="" /><% } %>
           <span class="n"><%= g.numeroLabel %></span>
           <div class="info">
-            <strong><%= g.inscrito ? g.inscrito.nome : g.nomeCurto %></strong> &middot; <%= g.idx + 1 %>º sorteado em <%= g.atLabel %><br />
+            <strong><%= g.inscrito ? g.inscrito.nome : g.nomeCurto %></strong><% if (g.instagram) { %> <a href="https://instagram.com/<%= g.instagram %>" target="_blank" rel="noopener" style="color:var(--accent)">@<%= g.instagram %></a><% } %> &middot; <%= g.idx + 1 %>º sorteado em <%= g.atLabel %><br />
             <% if (g.inscrito) { %>
               <a href="https://wa.me/55<%= g.inscrito.whatsapp %>" target="_blank" rel="noopener" style="color:var(--ok)">WhatsApp <%= g.inscrito.whatsapp %></a> &middot; <%= g.inscrito.email %>
             <% } else { %>(inscrição excluída)<% } %>
           </div>
-          <form action="/admin/sorteio/ganhadores/<%= g.idx %>/remover" method="POST" onsubmit="return confirm('Remover este ganhador? Ele volta a poder ser sorteado (use se a pessoa não apareceu/não respondeu e você vai sortear de novo).')">
+          <a href="/admin/sorteios/<%= s.slug %>/ganhadores/<%= g.id %>/card"><button type="button" class="small-btn">🖼️ Card do ganhador</button></a>
+          <form action="/admin/sorteios/<%= s.slug %>/ganhadores/<%= g.id %>/remover" method="POST" onsubmit="return confirm('Remover este ganhador? Ele volta a poder ser sorteado (use se a pessoa não apareceu/não respondeu e você vai sortear de novo).')">
             <button type="submit" class="btn-secondary small-btn">Remover</button>
           </form>
         </div>
@@ -89,7 +97,7 @@
 
     <main class="card">
       <h3 style="margin-top:0">Configurações</h3>
-      <form action="/admin/sorteio/config" method="POST" class="form">
+      <form action="/admin/sorteios/<%= s.slug %>/config" method="POST" class="form">
         <label>Título do sorteio
           <input type="text" name="titulo" maxlength="80" value="<%= s.titulo %>" />
         </label>
@@ -101,6 +109,10 @@
         </label>
         <label class="switch"><input type="checkbox" name="aberto" value="1" <%= s.aberto ? 'checked' : '' %> /> Inscrições abertas</label>
         <label class="switch"><input type="checkbox" name="permitirRepetir" value="1" <%= s.permitirRepetir ? 'checked' : '' %> /> Quem já ganhou pode ser sorteado de novo</label>
+        <label class="switch"><input type="checkbox" name="pedirInstagram" value="1" <%= s.pedirInstagram ? 'checked' : '' %> /> Pedir o @ do Instagram na inscrição (obrigatório)</label>
+        <% if (!principal) { %>
+          <label class="switch"><input type="checkbox" name="principal" value="1" /> Tornar este o sorteio principal (link curto /sorteio e página da Ademicon)</label>
+        <% } %>
         <button type="submit">Salvar</button>
       </form>
     </main>
@@ -118,18 +130,19 @@
       <% } else { %>
       <div class="table-wrap">
         <table id="s-table">
-          <thead><tr><th>Nº</th><th>Nome</th><th>WhatsApp</th><th>E-mail</th><th>Data</th><th>Origem</th><th></th></tr></thead>
+          <thead><tr><th>Nº</th><th>Nome</th><th>WhatsApp</th><th>Instagram</th><th>E-mail</th><th>Data</th><th>Origem</th><th></th></tr></thead>
           <tbody>
             <% inscritos.forEach(function(i) { %>
-              <tr data-search="<%= [i.numeroLabel, i.nome, i.email, i.whatsapp].join(' ').toLowerCase() %>">
+              <tr data-search="<%= [i.numeroLabel, i.nome, i.email, i.whatsapp, i.instagram || ''].join(' ').toLowerCase() %>">
                 <td><strong style="color:var(--accent)"><%= i.numeroLabel %></strong></td>
                 <td><%= i.nome %></td>
                 <td><%= i.whatsapp %></td>
+                <td><% if (i.instagram) { %><a href="https://instagram.com/<%= i.instagram %>" target="_blank" rel="noopener" style="color:var(--accent)">@<%= i.instagram %></a><% } %></td>
                 <td><%= i.email %></td>
                 <td><%= i.createdAtLabel %></td>
                 <td><%= i.origem %></td>
                 <td>
-                  <form action="/admin/sorteio/inscritos/<%= i.id %>/excluir" method="POST" onsubmit="return confirm('Excluir a inscrição nº <%= i.numeroLabel %>?')">
+                  <form action="/admin/sorteios/<%= s.slug %>/inscritos/<%= i.id %>/excluir" method="POST" onsubmit="return confirm('Excluir a inscrição nº <%= i.numeroLabel %>?')">
                     <button type="submit" class="btn-secondary small-btn">Excluir</button>
                   </form>
                 </td>
@@ -142,19 +155,19 @@
     </main>
 
     <main class="card">
-      <h3 style="margin-top:0">Começar um novo sorteio</h3>
-      <p class="hint" style="text-align:left; margin-top:0">Arquiva este sorteio (inscritos e ganhadores) e zera a lista; a numeração volta para 001. Baixe o CSV antes se quiser guardar todos os inscritos.</p>
-      <form action="/admin/sorteio/novo" method="POST" onsubmit="return confirm('Arquivar este sorteio e começar outro do zero? A lista de inscritos será apagada.')">
+      <h3 style="margin-top:0">Recomeçar este sorteio</h3>
+      <p class="hint" style="text-align:left; margin-top:0">Arquiva esta rodada (inscritos e ganhadores) e zera a lista no mesmo link; a numeração volta para 001. Para uma ação diferente, crie um sorteio novo em <a href="/admin/sorteios#novo" style="color:var(--accent)">Sorteios</a>. Baixe o CSV antes se quiser guardar todos os inscritos.</p>
+      <form action="/admin/sorteios/<%= s.slug %>/novo" method="POST" onsubmit="return confirm('Arquivar este sorteio e começar outro do zero? A lista de inscritos será apagada.')">
         <button type="submit" class="btn-danger">Arquivar e começar novo sorteio</button>
       </form>
       <% if (arquivados.length) { %>
-        <h3 style="margin:22px 0 6px; font-size:14px">Sorteios anteriores</h3>
+        <h3 style="margin:22px 0 6px; font-size:14px">Rodadas anteriores</h3>
         <% arquivados.forEach(function(a) { %>
           <div class="win-row" style="align-items:flex-start">
             <div class="info">
               <strong><%= a.titulo %></strong><%= a.premio ? ' · ' + a.premio : '' %> &middot; <%= a.total %> inscritos &middot; encerrado em <%= a.encerradoEmLabel %><br />
               <% a.ganhadores.forEach(function(g) { %>
-                Nº <%= g.numero %> &mdash; <%= g.nome %> <%= g.whatsapp ? '(' + g.whatsapp + ')' : '' %><br />
+                Nº <%= g.numero %> &mdash; <%= g.nome %> <%= g.instagram ? '@' + g.instagram : '' %> <%= g.whatsapp ? '(' + g.whatsapp + ')' : '' %><br />
               <% }) %>
               <% if (!a.ganhadores.length) { %>Sem ganhadores registrados.<% } %>
             </div>
@@ -162,11 +175,21 @@
         <% }) %>
       <% } %>
     </main>
+
+    <% if (!principal) { %>
+    <main class="card">
+      <h3 style="margin-top:0">Excluir este sorteio</h3>
+      <p class="hint" style="text-align:left; margin-top:0">Apaga o sorteio inteiro: link, inscritos, ganhadores e fotos. Baixe o CSV antes se quiser guardar os inscritos.</p>
+      <form action="/admin/sorteios/<%= s.slug %>/excluir" method="POST" onsubmit="return confirm('Excluir o sorteio inteiro? Isso não pode ser desfeito.')">
+        <button type="submit" class="btn-danger">Excluir sorteio</button>
+      </form>
+    </main>
+    <% } %>
   </div>
   <script>
     (function () {
       var link = document.getElementById('pub-link');
-      if (!/^https?:/.test(link.textContent)) link.textContent = location.origin + '/sorteio';
+      if (!/^https?:/.test(link.textContent)) link.textContent = location.origin + <%- JSON.stringify(link) %>;
       document.getElementById('copy-link').addEventListener('click', function (e) {
         navigator.clipboard.writeText(link.textContent).then(function () { e.target.textContent = 'Copiado!'; });
       });

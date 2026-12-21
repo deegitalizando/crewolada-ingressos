@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Sorteios - Painel Admin - <%= eventInfo.name %></title>
+  <%- include('partials/head') %>
+  <style>
+    .sl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .sl-card { background: #1a1a1a; border: 1px solid var(--card-border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    .sl-card h4 { margin: 0; font-size: 17px; color: var(--text); }
+    .sl-card .premio { color: var(--accent); font-size: 14px; font-weight: 700; }
+    .sl-card .meta { color: var(--text-dim); font-size: 13px; line-height: 1.5; }
+    .sl-card .meta code { color: var(--accent); background: #111; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+    .sl-card .acts { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; }
+    .sl-card .acts a { flex: 1; }
+    .sl-card .acts button { margin: 0; padding: 9px 10px; font-size: 13px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px; margin-right: 4px; }
+    .b-ok { background: rgba(34,197,94,0.15); color: var(--ok); }
+    .b-off { background: rgba(239,68,68,0.15); color: var(--danger); }
+    .b-main { background: rgba(244,185,66,0.15); color: var(--accent); }
+    .switch { flex-direction: row; align-items: center; gap: 10px; color: var(--text); font-size: 14px; }
+    .switch input { width: auto; padding: 0; }
+    textarea.regras { width: 100%; min-height: 90px; background: #1a1a1a; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 12px 14px; color: var(--text); font-size: 14px; font-family: inherit; }
+    .ok-msg { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--ok); color: #bbf7d0; padding: 10px 14px; border-radius: 10px; font-size: 14px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.name %>" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form">
+        <button type="submit" class="link-btn">Sair</button>
+      </form>
+    </header>
+
+    <%- include('partials/admin_nav') %>
+
+    <main class="card">
+      <h3 style="margin-top:0">Sorteios</h3>
+      <% if (flash === 'excluido') { %><div class="ok-msg">Sorteio excluído.</div><% } %>
+      <p class="hint" style="text-align:left; margin-top:0">Cada ação ou promoção tem o seu sorteio, com link, inscritos, numeração, roleta e ganhadores separados. O sorteio <strong>principal</strong> é o do link curto <code>/sorteio</code> e o da página da Ademicon.</p>
+      <div class="sl-grid">
+        <% sorteios.forEach(function(s) { %>
+          <div class="sl-card">
+            <div>
+              <% if (s.slug === principal) { %><span class="badge b-main">Principal</span><% } %>
+              <span class="badge <%= s.aberto ? 'b-ok' : 'b-off' %>"><%= s.aberto ? 'Inscrições abertas' : 'Encerrado' %></span>
+            </div>
+            <h4><%= s.titulo %></h4>
+            <% if (s.premio) { %><div class="premio">🎁 <%= s.premio %></div><% } %>
+            <div class="meta">
+              <%= s.inscritos %> inscrito<%= s.inscritos === 1 ? '' : 's' %> &middot; <%= s.ganhadores %> ganhador<%= s.ganhadores === 1 ? '' : 'es' %><br />
+              Link: <code><%= baseUrl %><%= s.link %></code><br />
+              Criado em <%= s.criadoEmLabel %>
+            </div>
+            <div class="acts">
+              <a href="/admin/sorteios/<%= s.slug %>"><button type="button" class="btn-secondary">Abrir</button></a>
+              <a href="/admin/sorteios/<%= s.slug %>/roleta" target="_blank"><button type="button">🎡 Roleta</button></a>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    </main>
+
+    <main class="card" id="novo">
+      <h3 style="margin-top:0">Criar um sorteio para uma nova ação</h3>
+      <% if (erro === 'titulo') { %><div class="alert">Dê um título ao sorteio.</div><% } %>
+      <form action="/admin/sorteios" method="POST" class="form">
+        <label>Título
+          <input type="text" name="titulo" required maxlength="80" placeholder="Ex: Sorteio Stories de Natal" />
+        </label>
+        <label>Prêmio
+          <input type="text" name="premio" maxlength="120" placeholder="Ex: 2 ingressos para a próxima Crewolada" />
+        </label>
+        <label>Endereço do link (opcional)
+          <input type="text" name="slug" maxlength="40" placeholder="Ex: natal  →  /sorteio/natal" />
+        </label>
+        <label>Regulamento (opcional, aparece no formulário)
+          <textarea name="regras" class="regras" maxlength="1500"></textarea>
+        </label>
+        <label class="switch"><input type="checkbox" name="pedirInstagram" value="1" checked /> Pedir o @ do Instagram na inscrição (para o card do ganhador)</label>
+        <button type="submit">Criar sorteio</button>
+      </form>
+    </main>
+  </div>
+</body>
+</html>

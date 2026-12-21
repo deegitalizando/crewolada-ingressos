@@ -46,7 +46,7 @@
           <div class="alert"><% errors.forEach(function(e) { %><div><%= e %></div><% }) %></div>
         <% } %>
 
-        <form action="/sorteio" method="POST" class="form" autocomplete="on">
+        <form action="<%= acao %>" method="POST" class="form" autocomplete="on">
           <input type="hidden" name="origem" value="<%= v.origem || '' %>" />
           <div class="hp" aria-hidden="true"><label>Não preencha este campo <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
 
@@ -59,10 +59,13 @@
           <label>WhatsApp (com DDD)
             <input type="tel" name="whatsapp" required maxlength="20" autocomplete="tel-national" inputmode="tel" placeholder="(21) 99999-9999" value="<%= v.whatsapp || '' %>" />
           </label>
+          <label>Seu @ do Instagram<%= sorteio.pedirInstagram ? '' : ' (opcional)' %>
+            <input type="text" name="instagram" <%= sorteio.pedirInstagram ? 'required' : '' %> maxlength="60" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="@seuperfil" value="<%= v.instagram ? '@' + v.instagram : '' %>" />
+          </label>
 
           <label class="check">
             <input type="checkbox" name="consent" value="1" required <%= v.consent ? 'checked' : '' %> />
-            <span>Concordo com o regulamento e autorizo o uso dos meus dados para contato sobre este sorteio e novidades da <%= eventInfo.brand || eventInfo.name %>. Se eu ganhar, meu primeiro nome e meu número podem aparecer na transmissão.</span>
+            <span>Concordo com o regulamento e autorizo o uso dos meus dados para contato sobre este sorteio e novidades da <%= eventInfo.brand || eventInfo.name %>. Se eu ganhar, meu primeiro nome, meu número, meu @ e minha foto de perfil do Instagram podem aparecer na transmissão e na divulgação do resultado.</span>
           </label>
 
           <% if (sorteio.regras) { %>

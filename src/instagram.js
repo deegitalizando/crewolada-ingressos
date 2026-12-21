@@ -56,6 +56,15 @@ function client(token) {
       throw new Error('O token não tem acesso a nenhuma conta comercial do Instagram.');
     },
 
+    // Public profile of another professional (business/creator) account, seen
+    // through our own account (Business Discovery). Personal accounts are not
+    // visible: the API answers with an error.
+    async perfilPublico(igId, username) {
+      const u = String(username || '').replace(/^@/, '').replace(/[^a-zA-Z0-9._]/g, '');
+      const r = await get(`/${igId}`, { fields: `business_discovery.username(${u}){username,name,profile_picture_url}` });
+      return r.business_discovery || null;
+    },
+
     async midias(igId, limit = 5) {
       const r = await get(`/${igId}/media`, { fields: 'id,caption,permalink,timestamp,media_type', limit });
       return r.data || [];

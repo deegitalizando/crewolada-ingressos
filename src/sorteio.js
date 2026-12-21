@@ -1,16 +1,24 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const store = require('./store');
 
-// Giveaway ("sorteio"). Anyone with the public link (/sorteio) signs up with
-// name, e-mail and WhatsApp and gets a sequential lucky number. The admin then
-// draws the winner live on a full-screen wheel (/admin/sorteio/roleta), made to
-// be shown on a live video. The winner is always chosen on the server (crypto
-// random), the wheel only animates towards it.
+// Giveaways ("sorteios"), one per promotion/action. Anyone with the public link
+// (/sorteio/<slug>) signs up with name, e-mail, WhatsApp and (optionally) their
+// Instagram @, and gets a sequential lucky number in that giveaway. The admin
+// draws the winner live on a full-screen wheel (/admin/sorteios/<slug>/roleta),
+// made to be shown on a live video. The winner is always chosen on the server
+// (crypto random), the wheel only animates towards it. Each winner gets a card
+// (profile photo + Instagram @) to post the result
+// (/admin/sorteios/<slug>/ganhadores/<id>/card).
 //
-// db.sorteio = {
-//   titulo, premio, regras, aberto, permitirRepetir,
-//   proximoNumero, inscritos: { id: {...} }, ganhadores: [ {...} ], arquivados: [ {...} ]
+// db.sorteios = {
+//   <slug>: { slug, titulo, premio, regras, aberto, permitirRepetir, pedirInstagram, criadoEm,
+//             proximoNumero, inscritos: { id: {...} }, ganhadores: [ {...} ], arquivados: [ {...} ] }
 // }
+// db.sorteioPrincipal = slug of the giveaway behind the short link /sorteio and
+// the Ademicon page (/ademicon). The single giveaway of older versions
+// (db.sorteio) becomes the one with slug "principal".
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const RATE_MAX = 15;
@@ -23,7 +31,10 @@ function rateLimited(ip) {
   return list.length > RATE_MAX;
 }
 
-const COOKIE = 'sorteio_id';
+const PRINCIPAL = 'principal';
+const COOKIE = 'sorteio_id'; // cookie of the main giveaway (kept from older versions)
+const cookieName = (slug) => (slug === PRINCIPAL ? COOKIE : `sorteio_${slug}`);
+const FOTO_DIR = path.join(__dirname, '..', 'data', 'sorteio-fotos');
 const OBJETIVOS = { imovel: 'Casa / imóvel', veiculo: 'Veículo (carro ou moto)', investimento: 'Investimento' };
 const digits = (v) => String(v || '').replace(/\D/g, '');
 const clean = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -33,9 +44,26 @@ const normalizePhone = (v) => {
   return d;
 };
 const csvCell = (v) => {
-  const s = String(v ?? '');
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+
+// "@Fulano", "instagram.com/fulano/", "https://www.instagram.com/fulano?igsh=.." -> "fulano"
+function normalizeInstagram(v) {
+  let s = String(v || '').trim();
+  const m = s.match(/instagram\.com\/([^/?#\s]+)/i);
+  if (m) s = m[1];
+  s = s.replace(/^@+/, '').trim().toLowerCase();
+  return s;
+}
+const instagramValido = (u) => /^(?!.*\.\.)(?!\.)[a-z0-9._]{1,30}(?<!\.)$/.test(u);
+
+// "Festa de Natal 2026!" -> "festa-de-natal-2026"
+function slugify(v) {
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+}
 
 // Name shown on the live video: first name + initial of the last one ("Maria S."),
 // never the full name, phone or e-mail.
@@ -48,24 +76,52 @@ function nomeCurto(nome) {
   return `${first} ${parts[parts.length - 1].charAt(0).toLocaleUpperCase('pt-BR')}.`;
 }
 
-function getSorteio(db) {
-  db.sorteio = db.sorteio || {};
-  const s = db.sorteio;
+function norm(s, slug) {
+  s.slug = slug;
   if (s.titulo === undefined) s.titulo = 'Sorteio Crewolada';
   if (s.premio === undefined) s.premio = '';
   if (s.regras === undefined) s.regras = '';
   if (s.aberto === undefined) s.aberto = true;
   if (s.permitirRepetir === undefined) s.permitirRepetir = false;
+  if (s.pedirInstagram === undefined) s.pedirInstagram = true;
+  if (!s.criadoEm) s.criadoEm = new Date().toISOString();
   if (!s.proximoNumero) s.proximoNumero = 1;
   s.inscritos = s.inscritos || {};
   s.ganhadores = s.ganhadores || [];
   s.arquivados = s.arquivados || [];
+  // Winners are addressed by id (older ones only had their position).
+  s.ganhadores.forEach((g) => { if (!g.id) g.id = crypto.createHash('sha1').update(`${g.inscritoId}|${g.at}`).digest('hex').slice(0, 12); });
   return s;
 }
 
-// Read-only view of the giveaway (does not write defaults back to disk).
-function readSorteio() {
-  return getSorteio(store.load());
+// All giveaways, migrating the single one of older versions.
+function todos(db) {
+  if (!db.sorteios || typeof db.sorteios !== 'object') {
+    db.sorteios = {};
+    if (db.sorteio) db.sorteios[PRINCIPAL] = db.sorteio;
+  }
+  delete db.sorteio;
+  if (!Object.keys(db.sorteios).length) db.sorteios[PRINCIPAL] = {};
+  Object.keys(db.sorteios).forEach((slug) => norm(db.sorteios[slug], slug));
+  if (!db.sorteioPrincipal || !db.sorteios[db.sorteioPrincipal]) {
+    db.sorteioPrincipal = db.sorteios[PRINCIPAL] ? PRINCIPAL : Object.keys(db.sorteios)[0];
+  }
+  return db.sorteios;
+}
+
+function getSorteio(db, slug) {
+  const all = todos(db);
+  return all[slug || db.sorteioPrincipal] || null;
+}
+
+// Read-only views (defaults are not written back to disk).
+function readSorteio(slug) {
+  return getSorteio(store.load(), slug);
+}
+function readTodos() {
+  const db = store.load();
+  const all = todos(db);
+  return { principal: db.sorteioPrincipal, lista: Object.values(all).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm))) };
 }
 
 function digitsFor(s) {
@@ -73,11 +129,14 @@ function digitsFor(s) {
 }
 const fmtNumero = (n, width) => String(n).padStart(width, '0');
 
-function validate(body) {
+// `s` (the giveaway) decides whether the Instagram @ is required; without it
+// (e.g. the Ademicon page) the @ is optional.
+function validate(body, s) {
   const v = {
     nome: clean(body.nome, 80),
     email: clean(body.email, 120).toLowerCase(),
     whatsapp: normalizePhone(body.whatsapp),
+    instagram: normalizeInstagram(body.instagram),
     consent: body.consent === 'on' || body.consent === '1',
     origem: clean(body.origem, 30).toLowerCase().replace(/[^a-z0-9_-]/g, ''),
   };
@@ -85,6 +144,8 @@ function validate(body) {
   if (v.nome.length < 3 || !/\s/.test(v.nome)) errors.push('Informe seu nome e sobrenome.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errors.push('Informe um e-mail válido.');
   if (!/^[1-9][1-9]\d{8,9}$/.test(v.whatsapp)) errors.push('Informe um WhatsApp válido, com DDD.');
+  if (v.instagram && !instagramValido(v.instagram)) errors.push('Informe um @ do Instagram válido (só letras, números, ponto e _).');
+  else if (!v.instagram && s && s.pedirInstagram) errors.push('Informe o seu @ do Instagram.');
   if (!v.consent) errors.push('Para participar, é preciso concordar com o regulamento.');
   return { values: v, errors };
 }
@@ -100,17 +161,20 @@ function eligible(s) {
     .sort((a, b) => a.numero - b.numero);
 }
 
-// Signs someone up (or finds their earlier sign-up by WhatsApp/e-mail).
-// `extra` is kept on a new sign-up (e.g. { objetivo } from the Ademicon page).
-// Returns { closed } or { inscrito, jaInscrito, s }.
-function inscrever(values, extra = {}) {
+// Signs someone up in a giveaway (default: the main one), or finds their
+// earlier sign-up by WhatsApp/e-mail. `extra` is kept on a new sign-up (e.g.
+// { objetivo } from the Ademicon page). Returns { closed }, { missing } or
+// { inscrito, jaInscrito, s }.
+function inscrever(values, extra = {}, slug) {
   const now = new Date().toISOString();
   return store.withDb((db) => {
-    const s = getSorteio(db);
+    const s = getSorteio(db, slug);
+    if (!s) return { missing: true };
     if (!s.aberto) return { closed: true };
     const existing = findExisting(s, values);
     if (existing) {
       Object.keys(extra).forEach((k) => { if (extra[k] && !existing[k]) existing[k] = extra[k]; });
+      if (values.instagram && !existing.instagram) existing.instagram = values.instagram;
       return { inscrito: existing, jaInscrito: true, s };
     }
     const id = crypto.randomUUID();
@@ -121,6 +185,7 @@ function inscrever(values, extra = {}) {
       nome: values.nome,
       email: values.email,
       whatsapp: values.whatsapp,
+      instagram: values.instagram || '',
       origem: values.origem,
       consentAt: now,
       createdAt: now,
@@ -132,172 +197,383 @@ function inscrever(values, extra = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Winner photos (kept next to the database, served only to the admin)
+// ---------------------------------------------------------------------------
+
+const fotoNome = (slug, gid) => `${slug}--${String(gid).replace(/[^a-zA-Z0-9_-]/g, '')}.jpg`;
+const fotoPath = (nome) => path.join(FOTO_DIR, path.basename(nome));
+
+function salvarFoto(slug, gid, buffer) {
+  fs.mkdirSync(FOTO_DIR, { recursive: true });
+  const nome = fotoNome(slug, gid);
+  fs.writeFileSync(fotoPath(nome), buffer);
+  return nome;
+}
+
+// Profile picture of a public professional (business/creator) Instagram
+// account, through the festa's own Instagram connection (/manychat). Personal
+// accounts are not visible to the API: the admin uploads the photo then.
+async function buscarFotoInstagram(username) {
+  const instagram = require('./instagram');
+  const db = store.load();
+  const ig = (db.manychat && db.manychat.ig) || {};
+  const token = process.env.INSTAGRAM_ACCESS_TOKEN || ig.token || '';
+  if (!token || !ig.id) throw new Error('O Instagram da festa não está conectado (Comunicação > Automações / ManyChat).');
+  const perfil = await instagram.client(token).perfilPublico(ig.id, username);
+  if (!perfil || !perfil.profile_picture_url) throw new Error('O Instagram não devolveu a foto desse perfil.');
+  const axios = require('axios');
+  const r = await axios.get(perfil.profile_picture_url, { responseType: 'arraybuffer', timeout: 20000, maxContentLength: 5 * 1024 * 1024 });
+  return Buffer.from(r.data);
+}
+
+// ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
 
 function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay }) {
-  const publicBase = () => {
-    const s = readSorteio();
-    return { eventInfo, sorteio: { titulo: s.titulo, premio: s.premio, regras: s.regras, aberto: s.aberto } };
-  };
-  const renderNumero = (res, s, inscrito, jaInscrito) => res.render('sorteio_numero', {
-    ...publicBase(),
+  const publicPath = (s, principal) => (s.slug === principal ? '/sorteio' : `/sorteio/${s.slug}`);
+  const publicBase = (s, principal) => ({
+    eventInfo,
+    sorteio: { slug: s.slug, titulo: s.titulo, premio: s.premio, regras: s.regras, aberto: s.aberto, pedirInstagram: s.pedirInstagram },
+    acao: publicPath(s, principal),
+  });
+  const renderNumero = (res, s, principal, inscrito, jaInscrito) => res.render('sorteio_numero', {
+    ...publicBase(s, principal),
     numero: fmtNumero(inscrito.numero, digitsFor(s)),
     nome: nomeCurto(inscrito.nome),
     jaInscrito,
   });
 
-  app.get('/sorteio', (req, res) => {
-    const s = readSorteio();
+  const showForm = (req, res, slug) => {
+    const db = store.load();
+    const s = getSorteio(db, slug);
+    if (!s) return res.status(404).send('Sorteio não encontrado.');
     // Someone who already signed up on this device sees their number straight away.
-    const mine = s.inscritos[req.cookies[COOKIE]];
-    if (mine && req.query.novo === undefined) return renderNumero(res, s, mine, true);
+    const mine = s.inscritos[req.cookies[cookieName(s.slug)]];
+    if (mine && req.query.novo === undefined) return renderNumero(res, s, db.sorteioPrincipal, mine, true);
     const origem = clean(req.query.o || req.query.origem, 30).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    res.render('sorteio_form', { ...publicBase(), errors: [], v: { origem } });
-  });
+    res.render('sorteio_form', { ...publicBase(s, db.sorteioPrincipal), errors: [], v: { origem } });
+  };
 
-  app.post('/sorteio', async (req, res) => {
-    if (req.body.website) return res.redirect('/sorteio'); // honeypot
+  const submit = async (req, res, slug) => {
+    const db = store.load();
+    const s = getSorteio(db, slug);
+    if (!s) return res.status(404).send('Sorteio não encontrado.');
+    const acao = publicPath(s, db.sorteioPrincipal);
+    if (req.body.website) return res.redirect(acao); // honeypot
     const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip;
-    const { values, errors } = validate(req.body);
-    const formError = (status, list) => res.status(status).render('sorteio_form', { ...publicBase(), errors: list, v: values });
+    const { values, errors } = validate(req.body, s);
+    const formError = (status, list) => res.status(status).render('sorteio_form', { ...publicBase(s, db.sorteioPrincipal), errors: list, v: values });
 
-    if (!readSorteio().aberto) return formError(403, ['As inscrições deste sorteio estão encerradas.']);
+    if (!s.aberto) return formError(403, ['As inscrições deste sorteio estão encerradas.']);
     if (rateLimited(clientIp)) return formError(429, ['Muitas tentativas em pouco tempo. Tente de novo mais tarde.']);
     if (errors.length) return formError(400, errors);
 
-    const result = await inscrever(values);
+    const result = await inscrever(values, {}, s.slug);
 
+    if (result.missing) return res.status(404).send('Sorteio não encontrado.');
     if (result.closed) return formError(403, ['As inscrições deste sorteio estão encerradas.']);
-    res.cookie(COOKIE, result.inscrito.id, { maxAge: 180 * 24 * 3600 * 1000, httpOnly: true, sameSite: 'lax' });
-    return renderNumero(res, result.s, result.inscrito, result.jaInscrito);
+    res.cookie(cookieName(s.slug), result.inscrito.id, { maxAge: 180 * 24 * 3600 * 1000, httpOnly: true, sameSite: 'lax' });
+    return renderNumero(res, result.s, db.sorteioPrincipal, result.inscrito, result.jaInscrito);
+  };
+
+  app.get('/sorteio', (req, res) => showForm(req, res));
+  app.post('/sorteio', (req, res) => submit(req, res));
+  app.get('/sorteio/:slug', (req, res) => showForm(req, res, slugify(req.params.slug)));
+  app.post('/sorteio/:slug', (req, res) => submit(req, res, slugify(req.params.slug)));
+
+  // ---- admin: list + create ----
+
+  // Older addresses.
+  app.get('/admin/sorteio', requireAdminAuth, (req, res) => res.redirect('/admin/sorteios'));
+  app.get('/admin/sorteio/roleta', requireAdminAuth, (req, res) => res.redirect(`/admin/sorteios/${readTodos().principal}/roleta`));
+
+  app.get('/admin/sorteios', requireAdminAuth, (req, res) => {
+    const { principal, lista } = readTodos();
+    res.render('admin_sorteios', {
+      eventInfo,
+      principal,
+      sorteios: lista.map((s) => ({
+        slug: s.slug,
+        titulo: s.titulo,
+        premio: s.premio,
+        aberto: s.aberto,
+        link: publicPath(s, principal),
+        inscritos: Object.keys(s.inscritos).length,
+        ganhadores: s.ganhadores.length,
+        criadoEmLabel: formatDatetimeBrasiliaDisplay(s.criadoEm),
+      })),
+      baseUrl: (process.env.BASE_URL || '').replace(/\/$/, ''),
+      flash: req.query.ok || '',
+      erro: req.query.erro || '',
+    });
   });
 
-  // ---- admin ----
+  app.post('/admin/sorteios', requireAdminAuth, async (req, res) => {
+    const titulo = clean(req.body.titulo, 80);
+    if (!titulo) return res.redirect('/admin/sorteios?erro=titulo');
+    const base = slugify(req.body.slug) || slugify(titulo) || 'sorteio';
+    const slug = await store.withDb((db) => {
+      const all = todos(db);
+      let s = base;
+      for (let n = 2; all[s]; n += 1) s = `${base}-${n}`;
+      all[s] = norm({
+        titulo,
+        premio: clean(req.body.premio, 120),
+        regras: String(req.body.regras || '').trim().slice(0, 1500),
+        aberto: true,
+        pedirInstagram: req.body.pedirInstagram === 'on' || req.body.pedirInstagram === '1',
+        criadoEm: new Date().toISOString(),
+      }, s);
+      return s;
+    });
+    res.redirect(`/admin/sorteios/${slug}?ok=criado`);
+  });
 
-  app.get('/admin/sorteio', requireAdminAuth, (req, res) => {
-    const s = readSorteio();
+  // ---- admin: one giveaway ----
+
+  const withSorteio = (handler) => (req, res) => {
+    const db = store.load();
+    const s = getSorteio(db, req.params.slug);
+    if (!s || s.slug !== req.params.slug) return res.status(404).send('Sorteio não encontrado. <a href="/admin/sorteios">Voltar</a>');
+    return handler(req, res, s, db.sorteioPrincipal);
+  };
+  const back = (s, ok) => `/admin/sorteios/${s.slug}${ok ? `?ok=${ok}` : ''}`;
+
+  app.get('/admin/sorteios/:slug', requireAdminAuth, withSorteio((req, res, s, principal) => {
     const width = digitsFor(s);
     const byId = s.inscritos;
     const inscritos = Object.values(s.inscritos)
       .sort((a, b) => b.numero - a.numero)
       .map((i) => ({ ...i, numeroLabel: fmtNumero(i.numero, width), createdAtLabel: formatDatetimeBrasiliaDisplay(i.createdAt) }));
-    const ganhadores = s.ganhadores.map((g, idx) => ({
-      ...g,
-      idx,
-      numeroLabel: fmtNumero(g.numero, width),
-      atLabel: formatDatetimeBrasiliaDisplay(g.at),
-      inscrito: byId[g.inscritoId] || null,
-    }));
+    const ganhadores = s.ganhadores.map((g, idx) => {
+      const inscrito = byId[g.inscritoId] || null;
+      return {
+        ...g,
+        idx,
+        instagram: g.instagram || (inscrito && inscrito.instagram) || '',
+        numeroLabel: fmtNumero(g.numero, width),
+        atLabel: formatDatetimeBrasiliaDisplay(g.at),
+        inscrito,
+      };
+    });
     res.render('admin_sorteio', {
       eventInfo,
       s,
+      principal: s.slug === principal,
+      link: publicPath(s, principal),
       inscritos,
       ganhadores,
       elegiveis: eligible(s).length,
       arquivados: s.arquivados.map((a) => ({ ...a, encerradoEmLabel: formatDatetimeBrasiliaDisplay(a.encerradoEm) })),
-      baseUrl: process.env.BASE_URL || '',
+      baseUrl: (process.env.BASE_URL || '').replace(/\/$/, ''),
       flash: req.query.ok || '',
     });
-  });
+  }));
 
-  app.post('/admin/sorteio/config', requireAdminAuth, async (req, res) => {
+  app.post('/admin/sorteios/:slug/config', requireAdminAuth, withSorteio(async (req, res, s) => {
     await store.withDb((db) => {
-      const s = getSorteio(db);
-      s.titulo = clean(req.body.titulo, 80) || 'Sorteio';
-      s.premio = clean(req.body.premio, 120);
-      s.regras = String(req.body.regras || '').trim().slice(0, 1500);
-      s.aberto = req.body.aberto === 'on' || req.body.aberto === '1';
-      s.permitirRepetir = req.body.permitirRepetir === 'on' || req.body.permitirRepetir === '1';
+      const x = getSorteio(db, s.slug);
+      x.titulo = clean(req.body.titulo, 80) || 'Sorteio';
+      x.premio = clean(req.body.premio, 120);
+      x.regras = String(req.body.regras || '').trim().slice(0, 1500);
+      x.aberto = req.body.aberto === 'on' || req.body.aberto === '1';
+      x.permitirRepetir = req.body.permitirRepetir === 'on' || req.body.permitirRepetir === '1';
+      x.pedirInstagram = req.body.pedirInstagram === 'on' || req.body.pedirInstagram === '1';
+      if (req.body.principal === 'on' || req.body.principal === '1') db.sorteioPrincipal = s.slug;
     });
-    res.redirect('/admin/sorteio?ok=salvo');
-  });
+    res.redirect(back(s, 'salvo'));
+  }));
 
-  app.post('/admin/sorteio/inscritos/:id/excluir', requireAdminAuth, async (req, res) => {
+  // Deletes a whole giveaway (never the main one: /sorteio and /ademicon point to it).
+  app.post('/admin/sorteios/:slug/excluir', requireAdminAuth, withSorteio(async (req, res, s, principal) => {
+    if (s.slug === principal) return res.redirect(back(s, 'nao-excluir'));
+    const fotos = [];
     await store.withDb((db) => {
-      const s = getSorteio(db);
-      delete s.inscritos[req.params.id];
+      const all = todos(db);
+      (all[s.slug].ganhadores || []).forEach((g) => { if (g.foto) fotos.push(g.foto); });
+      delete all[s.slug];
     });
-    res.redirect('/admin/sorteio');
-  });
+    fotos.forEach((f) => fs.rm(fotoPath(f), { force: true }, () => {}));
+    res.redirect('/admin/sorteios?ok=excluido');
+  }));
 
-  app.post('/admin/sorteio/ganhadores/:idx/remover', requireAdminAuth, async (req, res) => {
-    const idx = Number(req.params.idx);
+  app.post('/admin/sorteios/:slug/inscritos/:id/excluir', requireAdminAuth, withSorteio(async (req, res, s) => {
+    await store.withDb((db) => { delete getSorteio(db, s.slug).inscritos[req.params.id]; });
+    res.redirect(back(s));
+  }));
+
+  app.post('/admin/sorteios/:slug/ganhadores/:gid/remover', requireAdminAuth, withSorteio(async (req, res, s) => {
     await store.withDb((db) => {
-      const s = getSorteio(db);
-      if (Number.isInteger(idx) && idx >= 0 && idx < s.ganhadores.length) s.ganhadores.splice(idx, 1);
+      const x = getSorteio(db, s.slug);
+      x.ganhadores = x.ganhadores.filter((g) => g.id !== req.params.gid);
     });
-    res.redirect('/admin/sorteio');
-  });
+    res.redirect(back(s));
+  }));
 
-  // Starts a new giveaway: the current list is archived (summary + winners) and cleared.
-  app.post('/admin/sorteio/novo', requireAdminAuth, async (req, res) => {
+  // Starts over: the current list is archived (summary + winners) and cleared.
+  app.post('/admin/sorteios/:slug/novo', requireAdminAuth, withSorteio(async (req, res, s) => {
     await store.withDb((db) => {
-      const s = getSorteio(db);
-      s.arquivados.unshift({
-        titulo: s.titulo,
-        premio: s.premio,
-        total: Object.keys(s.inscritos).length,
+      const x = getSorteio(db, s.slug);
+      x.arquivados.unshift({
+        titulo: x.titulo,
+        premio: x.premio,
+        total: Object.keys(x.inscritos).length,
         encerradoEm: new Date().toISOString(),
-        ganhadores: s.ganhadores.map((g) => {
-          const i = s.inscritos[g.inscritoId] || {};
-          return { numero: g.numero, nome: i.nome || g.nomeCurto, whatsapp: i.whatsapp || '', email: i.email || '', at: g.at };
+        ganhadores: x.ganhadores.map((g) => {
+          const i = x.inscritos[g.inscritoId] || {};
+          return { numero: g.numero, nome: i.nome || g.nomeCurto, whatsapp: i.whatsapp || '', email: i.email || '', instagram: g.instagram || i.instagram || '', at: g.at };
         }),
       });
-      s.inscritos = {};
-      s.ganhadores = [];
-      s.proximoNumero = 1;
-      s.aberto = true;
+      x.inscritos = {};
+      x.ganhadores = [];
+      x.proximoNumero = 1;
+      x.aberto = true;
     });
-    res.redirect('/admin/sorteio?ok=novo');
-  });
+    res.redirect(back(s, 'novo'));
+  }));
 
-  app.get('/admin/sorteio/exportar.csv', requireAdminAuth, (req, res) => {
-    const s = readSorteio();
+  app.get('/admin/sorteios/:slug/exportar.csv', requireAdminAuth, withSorteio((req, res, s) => {
     const width = digitsFor(s);
     const won = new Set(s.ganhadores.map((g) => g.inscritoId));
-    const lines = [['Número', 'Nome', 'E-mail', 'WhatsApp', 'Data', 'Origem', 'Objetivo', 'Ganhou'].map(csvCell).join(';')];
+    const lines = [['Número', 'Nome', 'E-mail', 'WhatsApp', 'Instagram', 'Data', 'Origem', 'Objetivo', 'Ganhou'].map(csvCell).join(';')];
     Object.values(s.inscritos).sort((a, b) => a.numero - b.numero).forEach((i) => {
-      lines.push([fmtNumero(i.numero, width), i.nome, i.email, i.whatsapp, formatDatetimeBrasiliaDisplay(i.createdAt), i.origem, OBJETIVOS[i.objetivo] || '', won.has(i.id) ? 'Sim' : 'Não']
+      lines.push([fmtNumero(i.numero, width), i.nome, i.email, i.whatsapp, i.instagram || '', formatDatetimeBrasiliaDisplay(i.createdAt), i.origem, OBJETIVOS[i.objetivo] || '', won.has(i.id) ? 'Sim' : 'Não']
         .map(csvCell).join(';'));
     });
     res.set('Content-Type', 'text/csv; charset=utf-8');
-    res.set('Content-Disposition', 'attachment; filename="sorteio-inscritos.csv"');
-    res.send('﻿' + lines.join('\r\n'));
+    res.set('Content-Disposition', `attachment; filename="sorteio-${s.slug}-inscritos.csv"`);
+    res.send('\ufeff' + lines.join('\r\n'));
+  }));
+
+  // ---- winner card ----
+
+  const findWinner = (s, gid) => {
+    const g = s.ganhadores.find((x) => x.id === gid);
+    if (!g) return null;
+    const i = s.inscritos[g.inscritoId] || {};
+    return { g, i, instagram: g.instagram || i.instagram || '' };
+  };
+
+  app.get('/admin/sorteios/:slug/ganhadores/:gid/card', requireAdminAuth, withSorteio((req, res, s) => {
+    const w = findWinner(s, req.params.gid);
+    if (!w) return res.redirect(back(s));
+    const ordem = s.ganhadores.indexOf(w.g) + 1;
+    res.render('admin_sorteio_card', {
+      eventInfo,
+      s: { slug: s.slug, titulo: s.titulo, premio: s.premio },
+      g: {
+        id: w.g.id,
+        ordem,
+        numero: fmtNumero(w.g.numero, digitsFor(s)),
+        nome: w.i.nome || w.g.nomeCurto,
+        nomeCurto: w.g.nomeCurto,
+        instagram: w.instagram,
+        foto: w.g.foto ? `/admin/sorteios/foto/${encodeURIComponent(w.g.foto)}?v=${encodeURIComponent(w.g.fotoEm || '')}` : '',
+      },
+      igFesta: String(process.env.INSTAGRAM_USERNAME || 'festacrewolada').replace(/^@/, ''),
+      flash: req.query.ok || '',
+      erro: req.query.erro || '',
+    });
+  }));
+
+  app.post('/admin/sorteios/:slug/ganhadores/:gid/instagram', requireAdminAuth, withSorteio(async (req, res, s) => {
+    const ig = normalizeInstagram(req.body.instagram);
+    const card = `/admin/sorteios/${s.slug}/ganhadores/${encodeURIComponent(req.params.gid)}/card`;
+    if (ig && !instagramValido(ig)) return res.redirect(`${card}?erro=${encodeURIComponent('@ do Instagram inválido.')}`);
+    await store.withDb((db) => {
+      const x = getSorteio(db, s.slug);
+      const g = x.ganhadores.find((y) => y.id === req.params.gid);
+      if (!g) return;
+      g.instagram = ig;
+      if (x.inscritos[g.inscritoId]) x.inscritos[g.inscritoId].instagram = ig;
+    });
+    res.redirect(`${card}?ok=instagram`);
+  }));
+
+  // Photo sent by the admin (the page resizes it to a square JPEG first).
+  app.post('/admin/sorteios/:slug/ganhadores/:gid/foto', requireAdminAuth, withSorteio(async (req, res, s) => {
+    const w = findWinner(s, req.params.gid);
+    if (!w) return res.status(404).json({ error: 'Ganhador não encontrado.' });
+    const m = String((req.body && req.body.foto) || '').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) return res.status(400).json({ error: 'Envie uma imagem JPG ou PNG.' });
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length || buf.length > 3 * 1024 * 1024) return res.status(400).json({ error: 'Imagem muito grande (máximo 3 MB).' });
+    await guardarFoto(s.slug, w.g.id, buf);
+    res.json({ ok: true });
+  }));
+
+  // Tries to bring the profile picture straight from Instagram.
+  app.post('/admin/sorteios/:slug/ganhadores/:gid/foto-instagram', requireAdminAuth, withSorteio(async (req, res, s) => {
+    const w = findWinner(s, req.params.gid);
+    if (!w) return res.status(404).json({ error: 'Ganhador não encontrado.' });
+    if (!w.instagram) return res.status(400).json({ error: 'Informe o @ do Instagram do ganhador primeiro.' });
+    try {
+      const buf = await buscarFotoInstagram(w.instagram);
+      await guardarFoto(s.slug, w.g.id, buf);
+      res.json({ ok: true });
+    } catch (err) {
+      const { erroGraph } = require('./instagram');
+      const msg = erroGraph(err);
+      const privada = /business_discovery|does not exist|cannot be found|not.*business|(#110)|(#100)|código 100|código 110/i.test(msg);
+      res.status(422).json({
+        error: privada
+          ? `Não consegui pegar a foto de @${w.instagram} pelo Instagram: só perfis comerciais ou de criador aparecem para a API. Tire um print do perfil e envie a foto aqui.`
+          : `Não consegui pegar a foto pelo Instagram (${msg}). Envie a foto manualmente.`,
+      });
+    }
+  }));
+
+  async function guardarFoto(slug, gid, buf) {
+    const nome = salvarFoto(slug, gid, buf);
+    await store.withDb((db) => {
+      const g = getSorteio(db, slug).ganhadores.find((y) => y.id === gid);
+      if (g) { g.foto = nome; g.fotoEm = new Date().toISOString(); }
+    });
+  }
+
+  app.get('/admin/sorteios/foto/:nome', requireAdminAuth, (req, res) => {
+    const p = fotoPath(req.params.nome);
+    if (!/\.jpg$/.test(p) || !fs.existsSync(p)) return res.status(404).end();
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.type('image/jpeg').sendFile(p);
   });
+
+  // ---- live wheel ----
 
   // Full-screen wheel for the live video.
-  app.get('/admin/sorteio/roleta', requireAdminAuth, (req, res) => {
-    const s = readSorteio();
-    res.render('sorteio_roleta', { eventInfo, titulo: s.titulo, premio: s.premio });
-  });
+  app.get('/admin/sorteios/:slug/roleta', requireAdminAuth, withSorteio((req, res, s) => {
+    res.render('sorteio_roleta', { eventInfo, slug: s.slug, titulo: s.titulo, premio: s.premio });
+  }));
 
-  // Only the short name + number ever reach the wheel page (it is on camera).
-  app.get('/api/admin/sorteio/estado', requireAdminAuth, (req, res) => {
-    const s = readSorteio();
+  // Only the short name, number and Instagram @ ever reach the wheel page (it is on camera).
+  app.get('/api/admin/sorteios/:slug/estado', requireAdminAuth, withSorteio((req, res, s) => {
     const width = digitsFor(s);
     res.json({
       titulo: s.titulo,
       premio: s.premio,
       total: Object.keys(s.inscritos).length,
       elegiveis: eligible(s).map((i) => ({ numero: fmtNumero(i.numero, width), nome: nomeCurto(i.nome) })),
-      ganhadores: s.ganhadores.map((g) => ({ numero: fmtNumero(g.numero, width), nome: g.nomeCurto })),
+      ganhadores: s.ganhadores.map((g) => ({ numero: fmtNumero(g.numero, width), nome: g.nomeCurto, instagram: g.instagram || '' })),
     });
-  });
+  }));
 
-  app.post('/api/admin/sorteio/sortear', requireAdminAuth, async (req, res) => {
+  app.post('/api/admin/sorteios/:slug/sortear', requireAdminAuth, withSorteio(async (req, res, s0) => {
     const result = await store.withDb((db) => {
-      const s = getSorteio(db);
+      const s = getSorteio(db, s0.slug);
       const pool = eligible(s);
       if (!pool.length) return null;
       const w = pool[crypto.randomInt(pool.length)];
-      const g = { inscritoId: w.id, numero: w.numero, nomeCurto: nomeCurto(w.nome), at: new Date().toISOString() };
+      const g = { id: crypto.randomUUID().replace(/-/g, '').slice(0, 12), inscritoId: w.id, numero: w.numero, nomeCurto: nomeCurto(w.nome), instagram: w.instagram || '', at: new Date().toISOString() };
       s.ganhadores.push(g);
-      return { numero: fmtNumero(w.numero, digitsFor(s)), nome: g.nomeCurto, ordem: s.ganhadores.length };
+      return { id: g.id, numero: fmtNumero(w.numero, digitsFor(s)), nome: g.nomeCurto, instagram: g.instagram, ordem: s.ganhadores.length };
     });
     if (!result) return res.status(409).json({ error: 'Não há participantes disponíveis para sortear.' });
     res.json(result);
-  });
+  }));
 }
 
-module.exports = { registerSorteioRoutes, nomeCurto, validate, inscrever, readSorteio, rateLimited, digitsFor, fmtNumero, COOKIE };
+module.exports = {
+  registerSorteioRoutes, nomeCurto, validate, inscrever, readSorteio, readTodos, rateLimited, digitsFor, fmtNumero,
+  normalizeInstagram, instagramValido, slugify, COOKIE,
+};

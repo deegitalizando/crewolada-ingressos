@@ -55,6 +55,11 @@
         <label>E-mail
           <input type="email" name="email" required maxlength="120" autocomplete="email" inputmode="email" value="<%= v.email || '' %>" />
         </label>
+        <% if (sorteioAberto) { %>
+        <label>Seu @ do Instagram<%= pedirInstagram ? '' : ' (opcional)' %>
+          <input type="text" name="instagram" <%= pedirInstagram ? 'required' : '' %> maxlength="60" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="@seuperfil" value="<%= v.instagram ? '@' + v.instagram : '' %>" />
+        </label>
+        <% } %>
 
         <fieldset class="objetivos">
           <legend>Qual seria o seu objetivo hoje?</legend>
@@ -68,7 +73,7 @@
 
         <label class="check">
           <input type="checkbox" name="consent" value="1" required <%= v.consent ? 'checked' : '' %> />
-          <span>Autorizo a <%= eventInfo.brand || 'Crewolada' %> e um consultor parceiro da Ademicon a entrarem em contato comigo por WhatsApp, telefone ou e-mail para apresentar opções de consórcio. Se eu ganhar o sorteio, meu primeiro nome e meu número podem ser divulgados.</span>
+          <span>Autorizo a <%= eventInfo.brand || 'Crewolada' %> e um consultor parceiro da Ademicon a entrarem em contato comigo por WhatsApp, telefone ou e-mail para apresentar opções de consórcio. Se eu ganhar o sorteio, meu primeiro nome, meu número, meu @ e minha foto de perfil do Instagram podem ser divulgados.</span>
         </label>
 
         <button type="submit">Quero meu número da sorte</button>
