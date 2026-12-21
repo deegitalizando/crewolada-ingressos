@@ -36,6 +36,9 @@ const COOKIE = 'sorteio_id'; // cookie of the main giveaway (kept from older ver
 const cookieName = (slug) => (slug === PRINCIPAL ? COOKIE : `sorteio_${slug}`);
 const FOTO_DIR = path.join(__dirname, '..', 'data', 'sorteio-fotos');
 const OBJETIVOS = { imovel: 'Casa / imóvel', veiculo: 'Veículo (carro ou moto)', investimento: 'Investimento' };
+const OBJETIVO_ICONE = { imovel: '🏠', veiculo: '🚗', investimento: '📈' };
+// Where the sign-up came from, in words (?o=... on the link, or the Ademicon page).
+const origemLabel = (o) => (o === 'ademicon' ? 'Página Ademicon (evento)' : o ? `Link com ?o=${o}` : 'Link do sorteio');
 const digits = (v) => String(v || '').replace(/\D/g, '');
 const clean = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const normalizePhone = (v) => {
@@ -345,7 +348,18 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
     const byId = s.inscritos;
     const inscritos = Object.values(s.inscritos)
       .sort((a, b) => b.numero - a.numero)
-      .map((i) => ({ ...i, numeroLabel: fmtNumero(i.numero, width), createdAtLabel: formatDatetimeBrasiliaDisplay(i.createdAt) }));
+      .map((i) => ({
+        ...i,
+        numeroLabel: fmtNumero(i.numero, width),
+        createdAtLabel: formatDatetimeBrasiliaDisplay(i.createdAt),
+        consentLabel: i.consentAt ? formatDatetimeBrasiliaDisplay(i.consentAt) : '',
+        objetivoLabel: i.objetivo ? `${OBJETIVO_ICONE[i.objetivo] || ''} ${OBJETIVOS[i.objetivo] || i.objetivo}`.trim() : '',
+        origemLabel: origemLabel(i.origem),
+        ganhou: s.ganhadores.some((g) => g.inscritoId === i.id),
+      }));
+    // Count of answers to "qual o seu objetivo hoje?" (Ademicon page).
+    const objetivos = Object.keys(OBJETIVOS).map((k) => ({ id: k, label: `${OBJETIVO_ICONE[k]} ${OBJETIVOS[k]}`, total: inscritos.filter((i) => i.objetivo === k).length }))
+      .filter((o) => o.total);
     const ganhadores = s.ganhadores.map((g, idx) => {
       const inscrito = byId[g.inscritoId] || null;
       return {
@@ -355,6 +369,7 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
         numeroLabel: fmtNumero(g.numero, width),
         atLabel: formatDatetimeBrasiliaDisplay(g.at),
         inscrito,
+        objetivoLabel: inscrito && inscrito.objetivo ? `${OBJETIVO_ICONE[inscrito.objetivo] || ''} ${OBJETIVOS[inscrito.objetivo] || inscrito.objetivo}`.trim() : '',
       };
     });
     res.render('admin_sorteio', {
@@ -363,6 +378,7 @@ function registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetim
       principal: s.slug === principal,
       link: publicPath(s, principal),
       inscritos,
+      objetivos,
       ganhadores,
       elegiveis: eligible(s).length,
       arquivados: s.arquivados.map((a) => ({ ...a, encerradoEmLabel: formatDatetimeBrasiliaDisplay(a.encerradoEm) })),
