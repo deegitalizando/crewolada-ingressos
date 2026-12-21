@@ -35,12 +35,11 @@ const MARCAS = {
     titulo: 'DJ DEE',
     subtitulo: 'Agenda · Apresentação de DJ',
     presets: [
-      'Apresentação DJ Dee (set de 2h)',
+      'Cachê DJ Dee',
+      'Translado (passagens e transporte)',
+      'Hospedagem',
+      'Alimentação',
       'Hora adicional de apresentação',
-      'Sonorização (caixas, mesa e microfone)',
-      'Iluminação de pista',
-      'Efeitos (fumaça / CO2 / confete)',
-      'Deslocamento e logística',
     ],
   },
   crewolada: {
@@ -49,12 +48,11 @@ const MARCAS = {
     titulo: 'FESTA CREWOLADA',
     subtitulo: 'Produção de evento · Experiência Crewolada',
     presets: [
-      'Festa Crewolada completa (produção + line-up)',
-      'Line-up de DJs Crewolada',
-      'Sonorização e estrutura de palco',
-      'Iluminação e efeitos especiais',
+      'Cachê Festa Crewolada (line-up + produção)',
+      'Translado da equipe (passagens e transporte)',
+      'Hospedagem da equipe',
+      'Alimentação da equipe',
       'Cenografia e identidade visual Crewolada',
-      'Equipe de produção e apoio',
       'Ativações e brindes Crewolada',
     ],
   },
@@ -75,7 +73,7 @@ const DEFAULT_CONFIG = {
   site: 'crewolada.com',
   validadeDias: 15,
   condicoes: '50% na assinatura para reserva da data e 50% até 3 dias antes do evento, via Pix ou transferência.',
-  observacoes: 'A data só fica reservada após a confirmação do sinal. Alimentação e camarim para a equipe por conta do contratante.',
+  observacoes: 'A data só fica reservada após a confirmação do sinal. Não fornecemos som e iluminação; se precisar, indicamos fornecedores parceiros.',
 };
 
 function getConfig(db) {
@@ -566,25 +564,21 @@ function quoteFromConvite(c, base) {
   const duracao = c.duracao && c.duracao !== 'A combinar' ? c.duracao : '';
   const itens = [];
 
-  if (marca === 'djdee') {
-    itens.push({ descricao: 'Apresentação DJ Dee', detalhe: duracao ? `Set de ${duracao.toLowerCase()}` : 'Duração a combinar', qtd: 1, valor: 0 });
-  } else {
-    itens.push({ descricao: P[0], detalhe: duracao ? `Duração: ${duracao.toLowerCase()}` : '', qtd: 1, valor: 0 });
+  // Fee first, then travel and lodging. Sound and lighting are not ours to
+  // sell: when the client needs them, a note says we refer partners.
+  itens.push({ descricao: P[0], detalhe: duracao ? `Apresentação de ${duracao.toLowerCase()}` : 'Duração a combinar', qtd: 1, valor: 0 });
+  const contratanteCobre = c.deslocamento === 'Cobrimos transporte e hospedagem';
+  const noRio = c.uf === 'RJ' || c.deslocamento === 'Evento no Rio de Janeiro';
+  if (!contratanteCobre) {
+    itens.push({ descricao: P[1], detalhe: '', qtd: 1, valor: 0 });
+    if (!noRio) itens.push({ descricao: P[2], detalhe: '', qtd: 1, valor: 0 });
   }
-
-  const precisa = c.precisaEstrutura === 'Sim, preciso de orçamento da estrutura';
-  if (precisa || c.estrutura === 'Não tem estrutura') {
-    if (c.estrutura !== 'Só tem som') itens.push({ descricao: P[2], detalhe: '', qtd: 1, valor: 0 });
-    if (c.estrutura !== 'Só tem iluminação') itens.push({ descricao: P[3], detalhe: '', qtd: 1, valor: 0 });
-  }
-  // de-dup (e.g. both presets equal) and fix order: sound before light
-  const seen = new Set();
-  const finalItens = itens.filter((it) => (seen.has(it.descricao) ? false : seen.add(it.descricao)));
 
   const obs = [base.observacoes];
-  if (c.deslocamento === 'Cobrimos transporte e hospedagem') obs.push('Transporte e hospedagem da equipe por conta do contratante, conforme combinado.');
+  if (contratanteCobre) obs.push('Translado e hospedagem da equipe por conta do contratante, conforme combinado.');
+  const precisaEstrutura = /^Sim/.test(c.precisaEstrutura || '') || c.estrutura === 'Não tem estrutura';
+  if (precisaEstrutura && !/som e iluminação/i.test(base.observacoes || '')) obs.push('Não fornecemos som e iluminação; se precisar, indicamos fornecedores parceiros.');
   if (c.bilhetado === 'Sim, com venda de ingressos') obs.push('Evento com venda de ingressos: podemos divulgar e vender pela plataforma Crewolada.');
-
 
   return {
     ...base,
@@ -606,7 +600,7 @@ function quoteFromConvite(c, base) {
       cidade: [c.cidade, c.uf].filter(Boolean).join('/'),
       convidados: publicoLabel(c.publico),
     },
-    itens: finalItens,
+    itens,
     observacoes: obs.filter(Boolean).join(' '),
   };
 }
