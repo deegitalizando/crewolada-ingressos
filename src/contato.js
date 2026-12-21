@@ -19,7 +19,7 @@ const OPCOES = {
   bilhetado: ['Sim, com venda de ingressos', 'Não, entrada gratuita', 'Evento fechado para convidados'],
   publico: ['Até 100 pessoas', '100 a 300', '300 a 800', '800 a 2.000', 'Mais de 2.000'],
   estrutura: ['Sim, som e iluminação completos', 'Só tem som', 'Só tem iluminação', 'Não tem estrutura', 'Não sei informar'],
-  precisaEstrutura: ['Sim, preciso de orçamento da estrutura', 'Não, nós providenciamos'],
+  precisaEstrutura: ['Sim, quero indicação de fornecedor', 'Não, nós providenciamos'],
   duracao: ['Até 1 hora', '2 horas', '3 horas ou mais', 'A combinar'],
   orcamento: ['Já tenho um valor em mente', 'Quero receber uma proposta', 'Evento beneficente, a combinar'],
   deslocamento: ['Cobrimos transporte e hospedagem', 'A combinar', 'Evento no Rio de Janeiro'],

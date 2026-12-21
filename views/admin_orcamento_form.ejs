@@ -201,7 +201,7 @@
           <label>Validade (dias)<input type="number" min="1" max="365" name="validadeDias" value="<%= o.validadeDias %>" /></label>
           <label class="full">Condições de pagamento<textarea class="ta" name="condicoes"><%= o.condicoes %></textarea></label>
           <label class="full">Observações<textarea class="ta" name="observacoes"><%= o.observacoes %></textarea></label>
-          <label class="full">Recado que vai junto na mensagem (opcional)<textarea class="ta" name="mensagem" maxlength="600" placeholder="Ex.: Fechando até sexta, a iluminação sai de brinde."><%= o.mensagem || '' %></textarea></label>
+          <label class="full">Recado que vai junto na mensagem (opcional)<textarea class="ta" name="mensagem" maxlength="600" placeholder="Ex.: Fechando até sexta, a hora adicional sai de brinde."><%= o.mensagem || '' %></textarea></label>
         </div>
 
         <button type="submit" style="margin-top:22px"><%= isNew ? 'Gerar orçamento' : 'Salvar alterações' %></button>
