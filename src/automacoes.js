@@ -316,7 +316,12 @@ async function envioEmMassa(numero, texto, mediaUrl) {
     if (Date.now() < (r.liberadoEm || 0)) return { aguardar: r.liberadoEm - Date.now(), motivo: `${r.motivo || 'ritmo variado'} (volta às ${horaMin(r.liberadoEm)})` };
   }
   const estado = await estadoEvolution(c);
-  if (estado !== 'open') return { aguardar: 5 * 60000, motivo: `chip de disparos ${estado === 'sem_config' ? 'não configurado' : 'desconectado'}` };
+  if (estado !== 'open') {
+    // Say what the Evolution API answered, so "disconnected" vs "unreachable" vs "instance missing" is clear.
+    const detalhe = { sem_config: 'não configurado', inexistente: 'desconectado: a instância não existe na Evolution, crie e leia o QR Code em Automações › Conexões', erro: 'sem resposta: a Evolution API não respondeu (servidor fora do ar, URL ou API key errada)' }[estado]
+      || `desconectado (estado "${estado}"): leia o QR Code de novo em Automações › Conexões`;
+    return { aguardar: estado === 'erro' ? 60000 : 5 * 60000, motivo: `chip de disparos ${detalhe}` };
+  }
   ultimoEnvioMassa = Date.now();
   try {
     // "digitando..." for a few seconds, a bit longer for longer texts.
