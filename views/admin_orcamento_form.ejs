@@ -81,11 +81,13 @@
       <button type="button" class="btn-both" data-send="ambos" <%= temWa || temMail ? '' : 'disabled title="Cadastre o WhatsApp ou o e-mail do cliente"' %>>
         Enviar por <%= temWa && temMail ? 'WhatsApp e e-mail' : temWa ? 'WhatsApp' : temMail ? 'e-mail' : 'WhatsApp e e-mail' %>
       </button>
+      <div class="actions" style="margin-bottom:12px">
+        <a href="/admin/orcamentos/<%= o.id %>/pdf" target="_blank"><button type="button" class="btn-secondary">📄 Ver PDF</button></a>
+        <a href="/admin/orcamentos/<%= o.id %>/pdf?download=1"><button type="button" class="btn-secondary">⬇️ Baixar PDF</button></a>
+      </div>
       <details class="more-send">
         <summary>Outras formas de enviar</summary>
       <div class="actions">
-        <a href="/admin/orcamentos/<%= o.id %>/pdf" target="_blank"><button type="button" class="btn-secondary">Ver PDF</button></a>
-        <a href="/admin/orcamentos/<%= o.id %>/pdf?download=1"><button type="button" class="btn-secondary">Baixar PDF</button></a>
         <button type="button" class="btn-mail" data-send="email" <%= o.cliente.email ? '' : 'disabled title="Cadastre o e-mail do cliente"' %>>Enviar por e-mail</button>
         <button type="button" class="btn-wa" data-send="whatsapp" <%= o.cliente.whatsapp ? '' : 'disabled title="Cadastre o WhatsApp do cliente"' %>>Enviar PDF no WhatsApp</button>
         <a href="<%= o.waLink %>" target="_blank" rel="noopener" id="wa-manual"><button type="button" class="btn-wa">Abrir no meu WhatsApp</button></a>
