@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Card do ganhador - <%= s.titulo %></title>
+  <%- include('partials/head') %>
+  <style>
+    .card-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); gap: 18px; align-items: start; }
+    @media (max-width: 820px) { .card-wrap { grid-template-columns: 1fr; } }
+    .preview { background: #111; border: 1px solid var(--card-border); border-radius: 14px; padding: 14px; text-align: center; }
+    .preview canvas { width: 100%; max-width: 460px; height: auto; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+    .fmt { display: flex; gap: 8px; justify-content: center; margin-bottom: 12px; }
+    .fmt button { width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
+    .fmt button.on { background: var(--accent); color: #1a1200; }
+    .side h4 { margin: 0 0 8px; font-size: 14px; }
+    .side .block { background: #1a1a1a; border: 1px solid var(--card-border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .side .block button { margin-top: 8px; }
+    .side .row { display: flex; gap: 8px; }
+    .side .row button { margin-top: 0; }
+    .msg { font-size: 13px; margin-top: 8px; line-height: 1.45; }
+    .msg.err { color: #fca5a5; }
+    .msg.ok { color: #bbf7d0; }
+    textarea.legenda { width: 100%; min-height: 130px; background: #111; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: 13px; font-family: inherit; }
+    .ok-msg { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--ok); color: #bbf7d0; padding: 10px 14px; border-radius: 10px; font-size: 14px; margin-bottom: 14px; }
+    input[type=file] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.name %>" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form">
+        <button type="submit" class="link-btn">Sair</button>
+      </form>
+    </header>
+
+    <%- include('partials/admin_nav') %>
+
+    <main class="card">
+      <p style="margin:0 0 6px"><a href="/admin/sorteios/<%= s.slug %>" style="color:var(--text-dim); font-size:13px">&larr; <%= s.titulo %></a></p>
+      <h3 style="margin-top:0">Card do ganhador: <%= g.nome %></h3>
+      <% if (flash === 'instagram') { %><div class="ok-msg">@ do Instagram salvo.</div><% } %>
+      <% if (erro) { %><div class="alert"><%= erro %></div><% } %>
+
+      <div class="card-wrap">
+        <div class="preview">
+          <div class="fmt">
+            <button type="button" class="btn-secondary on" data-fmt="feed">Feed (4:5)</button>
+            <button type="button" class="btn-secondary" data-fmt="story">Stories (9:16)</button>
+          </div>
+          <canvas id="card" width="1080" height="1350"></canvas>
+        </div>
+
+        <div class="side">
+          <div class="block">
+            <h4>1. @ do Instagram</h4>
+            <form action="/admin/sorteios/<%= s.slug %>/ganhadores/<%= g.id %>/instagram" method="POST" class="row">
+              <input type="text" name="instagram" maxlength="60" autocapitalize="none" spellcheck="false" placeholder="@perfil" value="<%= g.instagram ? '@' + g.instagram : '' %>" />
+              <button type="submit" class="btn-secondary" style="width:auto; padding:0 14px">Salvar</button>
+            </form>
+          </div>
+
+          <div class="block">
+            <h4>2. Foto do perfil</h4>
+            <button type="button" id="btn-ig" <%= g.instagram ? '' : 'disabled' %>>Buscar foto do Instagram</button>
+            <button type="button" class="btn-secondary" id="btn-up">Enviar foto (print do perfil)</button>
+            <input type="file" id="file" accept="image/*" />
+            <div class="msg" id="foto-msg"></div>
+            <p class="hint" style="text-align:left; margin:8px 0 0">A busca automática só funciona com perfis comerciais ou de criador. Para perfis pessoais, tire um print da foto do perfil e envie aqui: ela é cortada em círculo no card.</p>
+          </div>
+
+          <div class="block">
+            <h4>3. Baixar e postar</h4>
+            <button type="button" id="btn-dl">⬇️ Baixar card (PNG)</button>
+            <h4 style="margin-top:14px">Legenda</h4>
+            <textarea class="legenda" id="legenda"></textarea>
+            <button type="button" class="btn-secondary" id="btn-copy">Copiar legenda</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+  (function () {
+    var DATA = <%- JSON.stringify({ s: s, g: g, igFesta: igFesta, base: '/admin/sorteios/' + s.slug + '/ganhadores/' + g.id }).replace(/</g, '\\u003c') %>;
+    var canvas = document.getElementById('card');
+    var ctx = canvas.getContext('2d');
+    var fmt = 'feed';
+    var logo = new Image();
+    var foto = null;
+
+    function loadImg(src) {
+      return new Promise(function (ok) {
+        var im = new Image();
+        im.onload = function () { ok(im); };
+        im.onerror = function () { ok(null); };
+        im.src = src;
+      });
+    }
+
+    // Seeded random so the confetti stays the same on every redraw.
+    function rng(seed) { return function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+    function fitText(text, font, maxW, size, min) {
+      var s = size;
+      do { ctx.font = font.replace('{s}', s); if (ctx.measureText(text).width <= maxW) break; s -= 2; } while (s > min);
+      return s;
+    }
+    function wrap(text, maxW) {
+      var words = String(text).split(/\s+/), lines = [], cur = '';
+      words.forEach(function (w) {
+        var t = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+      });
+      if (cur) lines.push(cur);
+      return lines;
+    }
+    function pill(x, y, w, h, r) {
+      ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    }
+
+    function draw() {
+      var W = 1080, H = fmt === 'story' ? 1920 : 1350;
+      canvas.width = W; canvas.height = H;
+      var story = fmt === 'story';
+      var cx = W / 2;
+      var gold = '#E5A71B', goldHi = '#F6C441';
+      var HEAD = '"Bricolage Grotesque", sans-serif', BODY = '"DM Sans", sans-serif';
+
+      // Background
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      var photoR = story ? 300 : 205;
+      var photoY = story ? 820 : 640;
+      var glow = ctx.createRadialGradient(cx, photoY, 40, cx, photoY, story ? 900 : 760);
+      glow.addColorStop(0, 'rgba(229,167,27,0.38)'); glow.addColorStop(0.45, 'rgba(229,167,27,0.10)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+      // Confetti
+      var r = rng(7 + DATA.g.numero.length);
+      var cols = [goldHi, gold, '#ffffff', '#fff1b8'];
+      for (var i = 0; i < 70; i++) {
+        var x = r() * W, y = r() * H;
+        if (Math.abs(x - cx) < 360) continue; // keep the middle (photo and text) clean
+        ctx.save(); ctx.translate(x, y); ctx.rotate(r() * Math.PI); ctx.globalAlpha = 0.25 + r() * 0.5;
+        ctx.fillStyle = cols[i % cols.length]; var sz = 8 + r() * 14; ctx.fillRect(-sz / 2, -sz / 4, sz, sz / 2); ctx.restore();
+      }
+
+      // Frame
+      ctx.strokeStyle = 'rgba(229,167,27,0.55)'; ctx.lineWidth = 4;
+      pill(30, 30, W - 60, H - 60, 36); ctx.stroke();
+
+      // Logo + tag
+      var y0 = story ? 150 : 66;
+      if (logo.complete && logo.naturalWidth) {
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, y0 + 50, 50, 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(logo, cx - 50, y0, 100, 100); ctx.restore();
+        ctx.strokeStyle = gold; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, y0 + 50, 50, 0, Math.PI * 2); ctx.stroke();
+      }
+      var tag = 'RESULTADO DO SORTEIO';
+      ctx.font = '800 30px ' + HEAD; var tw = ctx.measureText(tag).width + 60;
+      ctx.fillStyle = gold; pill(cx - tw / 2, y0 + 126, tw, 54, 27); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(tag, cx, y0 + 154);
+
+      // Title
+      var tg = ctx.createLinearGradient(0, y0 + 200, 0, y0 + 320);
+      tg.addColorStop(0, '#fff6d5'); tg.addColorStop(0.5, goldHi); tg.addColorStop(1, gold);
+      ctx.fillStyle = tg; ctx.font = '800 ' + (story ? 150 : 112) + 'px ' + HEAD;
+      ctx.fillText('PARABÉNS!', cx, story ? y0 + 290 : y0 + 250);
+
+      // Photo
+      ctx.save();
+      ctx.shadowColor = 'rgba(246,196,65,0.7)'; ctx.shadowBlur = 60;
+      ctx.fillStyle = goldHi; ctx.beginPath(); ctx.arc(cx, photoY, photoR + 16, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      var ring = ctx.createLinearGradient(cx - photoR, photoY - photoR, cx + photoR, photoY + photoR);
+      ring.addColorStop(0, '#fff1b8'); ring.addColorStop(0.5, gold); ring.addColorStop(1, '#9c6f0b');
+      ctx.fillStyle = ring; ctx.beginPath(); ctx.arc(cx, photoY, photoR + 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(cx, photoY, photoR + 4, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, photoY, photoR, 0, Math.PI * 2); ctx.clip();
+      if (foto) {
+        var s = Math.max((photoR * 2) / foto.naturalWidth, (photoR * 2) / foto.naturalHeight);
+        var fw = foto.naturalWidth * s, fh = foto.naturalHeight * s;
+        ctx.drawImage(foto, cx - fw / 2, photoY - fh / 2, fw, fh);
+      } else {
+        ctx.fillStyle = '#1b1b1b'; ctx.fillRect(cx - photoR, photoY - photoR, photoR * 2, photoR * 2);
+        var ini = (DATA.g.instagram || DATA.g.nome || '?').replace(/[^A-Za-zÀ-ÿ0-9]/g, '').charAt(0).toUpperCase();
+        ctx.fillStyle = gold; ctx.font = '800 ' + Math.round(photoR) + 'px ' + HEAD; ctx.fillText(ini, cx, photoY + 10);
+      }
+      ctx.restore();
+
+      // Number badge on the ring
+      var nb = 'Nº ' + DATA.g.numero;
+      ctx.font = '800 40px ' + HEAD; var nw = ctx.measureText(nb).width + 56;
+      var ny = photoY + photoR - 10;
+      ctx.fillStyle = '#000'; pill(cx - nw / 2 - 4, ny - 4, nw + 8, 72, 36); ctx.fill();
+      ctx.fillStyle = goldHi; pill(cx - nw / 2, ny, nw, 64, 32); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.fillText(nb, cx, ny + 34);
+
+      // @ + name
+      var yAt = photoY + photoR + (story ? 170 : 125);
+      var handle = DATA.g.instagram ? '@' + DATA.g.instagram : DATA.g.nomeCurto;
+      var sz = fitText(handle, '800 {s}px ' + HEAD, W - 140, story ? 96 : 84, 40);
+      ctx.fillStyle = '#fff'; ctx.font = '800 ' + sz + 'px ' + HEAD; ctx.fillText(handle, cx, yAt);
+      var yNext = yAt + sz * 0.5 + 34;
+      if (DATA.g.instagram && DATA.g.nomeCurto) {
+        ctx.fillStyle = '#bdbdbd'; ctx.font = '500 38px ' + BODY; ctx.fillText(DATA.g.nomeCurto, cx, yNext + 6);
+        yNext += 64;
+      }
+
+      // Prize
+      if (DATA.s.premio) {
+        ctx.font = '600 30px ' + BODY; ctx.fillStyle = '#bdbdbd';
+        ctx.fillText('GANHOU', cx, yNext + 28);
+        var psz = fitText(DATA.s.premio, '800 {s}px ' + HEAD, W - 180, 50, 38);
+        ctx.font = '800 ' + psz + 'px ' + HEAD; ctx.fillStyle = goldHi;
+        var lines = wrap(DATA.s.premio, W - 180).slice(0, 2);
+        lines.forEach(function (l, k) { ctx.fillText(l, cx, yNext + 80 + k * (psz + 8)); });
+      }
+
+      // Footer
+      ctx.font = '600 30px ' + BODY; ctx.fillStyle = '#9a9a9a';
+      ctx.fillText(DATA.s.titulo + '  ·  @' + DATA.igFesta, cx, H - (story ? 140 : 72));
+    }
+
+    function legenda() {
+      var quem = DATA.g.instagram ? '@' + DATA.g.instagram : DATA.g.nomeCurto;
+      return '🎉 Temos resultado do ' + DATA.s.titulo + '!\n\n' +
+        'Parabéns, ' + quem + '! Com o número da sorte ' + DATA.g.numero + (DATA.s.premio ? ', você ganhou ' + DATA.s.premio : ', você é o resultado do nosso sorteio') + '! 🏆\n\n' +
+        'Vamos te chamar no direct para combinar tudo. Obrigado a todo mundo que participou! 💛\n\n' +
+        '#Crewolada';
+    }
+
+    var msg = document.getElementById('foto-msg');
+    function say(t, ok) { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
+    function refreshFoto(url) {
+      return loadImg(url).then(function (im) { if (im) foto = im; draw(); });
+    }
+    function newFotoUrl() { return '/admin/sorteios/foto/' + encodeURIComponent(DATA.s.slug + '--' + DATA.g.id + '.jpg') + '?v=' + Date.now(); }
+
+    document.getElementById('btn-ig').addEventListener('click', function (e) {
+      var b = e.target; b.disabled = true; say('Buscando no Instagram...', true);
+      fetch(DATA.base + '/foto-instagram', { method: 'POST', credentials: 'same-origin' })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Erro.'); return d; }); })
+        .then(function () { say('Foto do Instagram aplicada.', true); return refreshFoto(newFotoUrl()); })
+        .catch(function (err) { say(err.message, false); })
+        .then(function () { b.disabled = false; });
+    });
+
+    var fileIn = document.getElementById('file');
+    document.getElementById('btn-up').addEventListener('click', function () { fileIn.click(); });
+    fileIn.addEventListener('change', function () {
+      var f = fileIn.files[0]; if (!f) return;
+      var url = URL.createObjectURL(f);
+      say('Enviando foto...', true);
+      loadImg(url).then(function (im) {
+        if (!im) throw new Error('Não consegui abrir essa imagem.');
+        // Square center crop, 800 px, JPEG.
+        var side = Math.min(im.naturalWidth, im.naturalHeight), out = Math.min(800, side);
+        var c = document.createElement('canvas'); c.width = out; c.height = out;
+        c.getContext('2d').drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+        return fetch(DATA.base + '/foto', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ foto: c.toDataURL('image/jpeg', 0.9) }),
+        });
+      })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Erro ao enviar.'); return d; }); })
+        .then(function () { say('Foto salva.', true); return refreshFoto(newFotoUrl()); })
+        .catch(function (err) { say(err.message, false); })
+        .then(function () { URL.revokeObjectURL(url); fileIn.value = ''; });
+    });
+
+    document.querySelectorAll('.fmt button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('.fmt button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on'); fmt = b.getAttribute('data-fmt'); draw();
+      });
+    });
+
+    document.getElementById('btn-dl').addEventListener('click', function () {
+      canvas.toBlob(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ganhador-' + DATA.s.slug + '-' + DATA.g.numero + (fmt === 'story' ? '-stories' : '') + '.png';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+      }, 'image/png');
+    });
+
+    var leg = document.getElementById('legenda');
+    leg.value = legenda();
+    document.getElementById('btn-copy').addEventListener('click', function (e) {
+      navigator.clipboard.writeText(leg.value).then(function () { e.target.textContent = 'Copiado!'; });
+    });
+
+    var ready = [document.fonts ? document.fonts.load('800 40px "Bricolage Grotesque"') : null,
+      document.fonts ? document.fonts.load('500 40px "DM Sans"') : null,
+      new Promise(function (ok) { logo.onload = ok; logo.onerror = ok; logo.src = '/img/logo.jpg'; }),
+      DATA.g.foto ? loadImg(DATA.g.foto).then(function (im) { foto = im; }) : null];
+    draw();
+    Promise.all(ready.map(function (p) { return p && p.catch ? p.catch(function () {}) : p; })).then(draw);
+  })();
+  </script>
+</body>
+</html>

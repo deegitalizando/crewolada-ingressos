@@ -49,7 +49,7 @@
   <script>
     (function () {
       var btn = document.getElementById('share-btn');
-      var url = location.origin + '/sorteio';
+      var url = location.origin + <%- JSON.stringify(acao) %>;
       var text = <%- JSON.stringify((sorteio.titulo || 'Sorteio') + (sorteio.premio ? ': concorra a ' + sorteio.premio : '') + '! Pegue seu número da sorte: ').replace(/</g, '\\u003c') %>;
       btn.addEventListener('click', function () {
         if (navigator.share) {

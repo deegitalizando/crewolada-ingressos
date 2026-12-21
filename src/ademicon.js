@@ -135,7 +135,7 @@ function registerAdemiconRoutes(app, { requireAdminAuth, eventInfo, formatDateti
   const sorteio = require('./sorteio');
   const base = () => {
     const s = sorteio.readSorteio();
-    return { eventInfo, objetivos: OBJETIVOS, premio: s.premio || 'uma camisa da Crewolada', sorteioAberto: s.aberto };
+    return { eventInfo, objetivos: OBJETIVOS, premio: s.premio || 'uma camisa da Crewolada', sorteioAberto: s.aberto, pedirInstagram: s.pedirInstagram };
   };
 
   app.get('/ademicon', (req, res) => {
@@ -145,7 +145,9 @@ function registerAdemiconRoutes(app, { requireAdminAuth, eventInfo, formatDateti
   app.post('/ademicon', async (req, res) => {
     if (req.body.website) return res.redirect('/ademicon'); // honeypot
     const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip;
-    const { values, errors } = sorteio.validate({ ...req.body, origem: 'ademicon' });
+    const atual = sorteio.readSorteio();
+    // The Instagram @ is asked only while the giveaway takes sign-ups.
+    const { values, errors } = sorteio.validate({ ...req.body, origem: 'ademicon' }, atual && atual.aberto ? atual : null);
     const objetivo = OBJETIVOS.some((o) => o.id === req.body.objetivo) ? req.body.objetivo : '';
     if (!objetivo) errors.unshift('Escolha qual é o seu objetivo hoje.');
     const iConsent = errors.findIndex((e) => /regulamento/.test(e));
@@ -157,7 +159,7 @@ function registerAdemiconRoutes(app, { requireAdminAuth, eventInfo, formatDateti
     if (errors.length) return formError(400, errors);
 
     const result = await sorteio.inscrever(values, { objetivo });
-    const numero = result.closed ? '' : sorteio.fmtNumero(result.inscrito.numero, sorteio.digitsFor(result.s));
+    const numero = result.closed || result.missing ? '' : sorteio.fmtNumero(result.inscrito.numero, sorteio.digitsFor(result.s));
     await registrarLeadFormulario({ nome: values.nome, email: values.email, whatsapp: values.whatsapp, objetivo, numeroSorteio: numero });
 
     res.render('ademicon_numero', {

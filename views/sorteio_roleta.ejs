@@ -50,6 +50,8 @@
     .winners { position: fixed; left: 14px; top: 14px; max-width: 22vw; font-size: 14px; color: var(--dim); z-index: 3; }
     .winners h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gold); }
     .winners div { padding: 3px 0; }
+    .winners .ig { color: var(--gold-hi); }
+    .bigig { color: var(--gold-hi); font-size: clamp(18px, 3.4vh, 34px); font-weight: 700; margin-top: 0.6vh; min-height: 1em; }
     .winners b { color: var(--text); font-variant-numeric: tabular-nums; }
     @media (max-width: 800px) { .winners { display: none; } .stage { padding-top: 54px; } }
 
@@ -99,7 +101,7 @@
   <div class="tools">
     <button class="ghost" id="sound">🔊 Som</button>
     <button class="ghost" id="full">⛶ Tela cheia</button>
-    <a href="/admin/sorteio"><button class="ghost">Painel</button></a>
+    <a href="/admin/sorteios/<%= slug %>"><button class="ghost">Painel</button></a>
   </div>
 
   <div class="reveal" id="reveal">
@@ -107,6 +109,7 @@
       <div class="tag" id="r-tag">🎉 Ganhador 🎉</div>
       <div class="bignum" id="r-num"></div>
       <div class="bigname" id="r-name"></div>
+      <div class="bigig" id="r-ig"></div>
       <% if (premio) { %><div class="prize">Prêmio: <%= premio %></div><% } %>
       <button id="r-close">Continuar</button>
     </div>
@@ -115,6 +118,7 @@
 
   <script>
   (function () {
+    var API = '/api/admin/sorteios/' + <%- JSON.stringify(slug).replace(/</g, '\\u003c') %>;
     var MAX_SLICES = 120;
     var COLORS = ['#E5A71B', '#141414', '#F6C441', '#262626'];
     var TEXT_ON = { '#E5A71B': '#000', '#F6C441': '#000', '#141414': '#F6C441', '#262626': '#fff' };
@@ -240,13 +244,13 @@
       var el = document.getElementById('winners');
       if (!state.ganhadores.length) { el.innerHTML = ''; return; }
       el.innerHTML = '<h4>Sorteados</h4>' + state.ganhadores.map(function (g, i) {
-        return '<div>' + (i + 1) + 'º &nbsp;<b>' + esc(g.numero) + '</b> ' + esc(g.nome) + '</div>';
+        return '<div>' + (i + 1) + 'º &nbsp;<b>' + esc(g.numero) + '</b> ' + esc(g.nome) + (g.instagram ? ' <span class="ig">@' + esc(g.instagram) + '</span>' : '') + '</div>';
       }).join('');
     }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
     function load(rebuild) {
-      return fetch('/api/admin/sorteio/estado', { credentials: 'same-origin' })
+      return fetch(API + '/estado', { credentials: 'same-origin' })
         .then(function (r) { if (!r.ok) throw new Error('Sessão expirada. Entre no painel de novo.'); return r.json(); })
         .then(function (d) {
           var changed = d.elegiveis.length !== state.elegiveis.length;
@@ -295,7 +299,7 @@
       ac(); if (audio && audio.state === 'suspended') audio.resume();
       spinning = true; idle = false;
       spinBtn.disabled = true;
-      fetch('/api/admin/sorteio/sortear', { method: 'POST', credentials: 'same-origin' })
+      fetch(API + '/sortear', { method: 'POST', credentials: 'same-origin' })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Erro ao sortear.'); return d; }); })
         .then(function (win) {
           // Make sure the winner is on the wheel (big lists only show a sample).
@@ -327,6 +331,7 @@
       document.getElementById('r-tag').textContent = '🎉 ' + (win.ordem > 1 ? win.ordem + 'º ganhador' : 'Ganhador') + ' 🎉';
       document.getElementById('r-num').textContent = win.numero;
       document.getElementById('r-name').textContent = win.nome;
+      document.getElementById('r-ig').textContent = win.instagram ? '@' + win.instagram : '';
       document.getElementById('reveal').classList.add('show');
       fanfare();
       confetti();
