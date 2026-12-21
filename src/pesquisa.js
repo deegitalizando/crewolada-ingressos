@@ -245,6 +245,17 @@ function destinatariosEnvio(db, opts) {
   const respondidos = new Set();
   Object.values(db.pesquisa || {}).forEach((r) => marcaPessoa(r).forEach((k) => respondidos.add(k)));
   const jaEnviados = new Set(((db.pesquisaEnvio && db.pesquisaEnvio.enviados) || []).map(String));
+  // Whose WhatsApp was cancelled before it went out (e.g. "Cancelar fila") never got
+  // the survey: they can receive it again. Email-only people are not in the queue.
+  const itens = (db.waEnvio && db.waEnvio.itens) || [];
+  const lotesPesquisa = new Set(((db.waEnvio && db.waEnvio.lotes) || []).filter((l) => l.origem === 'pesquisa').map((l) => l.id));
+  const chave = (i) => phoneKey(i.whatsapp);
+  const naFila = new Set(itens.filter((i) => lotesPesquisa.has(i.loteId) && ['enviado', 'pendente', 'falha'].includes(i.status)).map(chave));
+  itens.forEach((i) => {
+    if (!lotesPesquisa.has(i.loteId) || i.status !== 'cancelado' || naFila.has(chave(i))) return;
+    jaEnviados.delete(`f:${chave(i)}`);
+    if (i.email) jaEnviados.delete(`e:${emailKey(i.email)}`);
+  });
 
   let respondeu = 0;
   let recebeu = 0;
@@ -258,6 +269,21 @@ function destinatariosEnvio(db, opts) {
   return { destinatarios, puladosRespondidos: respondeu, puladosJaEnviados: recebeu, totalPublico: lista.length };
 }
 
+const pendentesPesquisa = (db) => {
+  const lotes = new Set(((db.waEnvio && db.waEnvio.lotes) || []).filter((l) => l.origem === 'pesquisa').map((l) => l.id));
+  return ((db.waEnvio && db.waEnvio.itens) || []).filter((i) => i.status === 'pendente' && lotes.has(i.loteId));
+};
+
+async function adiantarPendentes() {
+  let n = 0;
+  await store.withDb((db) => {
+    pendentesPesquisa(db).forEach((i) => { i.prioridade = true; n += 1; });
+    if (n && db.waEnvio) db.waEnvio.proximoEnvioEm = null;
+  });
+  if (n) await require('./automacoes').liberarMassa();
+  return n;
+}
+
 function previaEnvio(db, body) {
   const opts = normalizarEnvio(body);
   const r = destinatariosEnvio(db, opts);
@@ -267,6 +293,7 @@ function previaEnvio(db, body) {
     soEmail: r.destinatarios.filter((p) => !p.whatsapp && p.email).length,
     puladosRespondidos: r.puladosRespondidos,
     puladosJaEnviados: r.puladosJaEnviados,
+    naFila: pendentesPesquisa(db).length,
     exemplo: r.destinatarios.slice(0, 6).map((p) => p.nome || 'Sem nome'),
   };
 }
@@ -380,9 +407,14 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
     mensagem = mensagem.replace(/(^|[^{]){\s*(\w+)\s*}(?!})/g, '$1{{$2}}');
 
     const opts = normalizarEnvio(req.body);
+    // Survey messages already waiting from an earlier send jump ahead too and start now.
+    const adiantadas = await adiantarPendentes();
     const db = store.load();
     const { destinatarios } = destinatariosEnvio(db, opts);
     if (!destinatarios.length) {
+      if (adiantadas) {
+        return res.redirect('/admin/pesquisa?envioOk=' + encodeURIComponent(`${adiantadas} mensagem(ns) da pesquisa que já estavam na fila passaram na frente e começam a sair agora.`) + '#enviar');
+      }
       return res.redirect('/admin/pesquisa?envioErro=' + encodeURIComponent('Ninguém para receber com esses filtros.') + '#enviar');
     }
     const ev = opts.evento ? publico.eventosComPedidos(db).find((x) => x.id === opts.evento) : null;
