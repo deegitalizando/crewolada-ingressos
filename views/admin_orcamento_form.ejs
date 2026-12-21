@@ -92,9 +92,9 @@
         <button type="button" class="btn-secondary" id="share-pdf">Compartilhar PDF</button>
         <button type="button" class="btn-secondary" id="copy-link" data-url="<%= o.publicUrl %>">Copiar link do PDF</button>
       </div>
-      <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ N8N_WEBHOOK_URL não está configurada no servidor: os envios automáticos por e-mail/WhatsApp não vão funcionar. Use "Abrir no meu WhatsApp" ou "Compartilhar PDF".</p><% } %>
+      <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ O WhatsApp (Evolution API) não está configurado em Automações: o envio automático pelo WhatsApp vai falhar. Use "Abrir no meu WhatsApp" ou "Compartilhar PDF".</p><% } %>
       <p class="hint" style="text-align:left; margin-bottom:0">
-        <strong>E-mail</strong> e <strong>Enviar PDF no WhatsApp</strong> saem pelo n8n com o PDF anexado.
+        <strong>Enviar PDF no WhatsApp</strong> sai pelo chip da Evolution API com o PDF anexado. <strong>E-mail</strong> sai pelo Gmail com o botão para abrir o PDF.
         <strong>Abrir no meu WhatsApp</strong> abre a conversa com a mensagem pronta e o link do PDF.
         <strong>Compartilhar PDF</strong> (no celular) manda o arquivo direto para qualquer app.
       </p>
