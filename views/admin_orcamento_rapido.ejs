@@ -106,6 +106,7 @@
         <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ O WhatsApp (Evolution API) não está configurado em Automações: o envio pelo WhatsApp vai falhar.</p><% } %>
 
         <button type="submit" id="go" style="margin-top:18px">Criar e enviar orçamento</button>
+        <button type="submit" name="acao" value="pdf" class="btn-secondary" style="margin-top:10px">📄 Só gerar o PDF (sem enviar)</button>
         <p class="hint" style="margin-bottom:0">Condições de pagamento, validade e observações saem do padrão. Precisa de mais detalhes?
           <a href="/admin/orcamentos/novo?convite=<%= c.id %>" style="color:var(--accent)">Abrir o editor completo</a>.</p>
       </form>
@@ -159,7 +160,8 @@
       box.addEventListener('click', function () { setTimeout(renderChips, 0); });
       document.getElementById('add').addEventListener('click', function () { addRow(''); });
       renderChips();
-      document.getElementById('rapido').addEventListener('submit', function () {
+      document.getElementById('rapido').addEventListener('submit', function (e) {
+        if (e.submitter && e.submitter.value === 'pdf') return;
         var b = document.getElementById('go'); b.disabled = true; b.textContent = 'Enviando...';
       });
       recalc();

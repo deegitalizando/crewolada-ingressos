@@ -820,7 +820,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     const db = store.load();
     const o = (db.orcamentos || {})[req.params.id];
     if (!o) return res.redirect('/admin/orcamentos');
-    const okMsg = { criado: 'Orçamento criado. Agora é só enviar!', salvo: 'Alterações salvas.' }[req.query.ok] || '';
+    const okMsg = { criado: 'Orçamento criado. Agora é só enviar!', salvo: 'Alterações salvas.', pdf: 'Orçamento criado. O PDF está pronto: use Ver PDF ou Baixar PDF.' }[req.query.ok] || '';
     const msg = String(req.query.msg || '').slice(0, 400);
     if (msg && req.query.falha) return renderForm(res, { o, isNew: false, sendError: msg });
     return renderForm(res, { o, isNew: false, ok: okMsg || msg });
@@ -931,7 +931,8 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     const o = { ...draft, marca: fromBody.marca, itens: fromBody.itens, mensagem: clean(req.body.mensagem, 600) };
     if (!o.itens.length) return quickView(res, c, o, { error: 'Adicione pelo menos um item com valor.' });
     if (!o.itens.some((it) => it.valor > 0)) return quickView(res, c, o, { error: 'Informe o valor de pelo menos um item.' });
-    const canais = toArray(req.body.canal).filter((x) => x === 'whatsapp' || x === 'email');
+    const soPdf = req.body.acao === 'pdf';
+    const canais = soPdf ? [] : toArray(req.body.canal).filter((x) => x === 'whatsapp' || x === 'email');
     const id = crypto.randomUUID();
     await store.withDb((db) => {
       db.orcamentos = db.orcamentos || {};
@@ -952,6 +953,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     const saved = store.load().orcamentos[id];
     const validos = canais.filter((k) => canaisDoCliente(saved).includes(k));
     const r = validos.length ? await sendOrcamentoCanais(id, validos) : { enviados: [], falhas: [] };
+    if (soPdf) return res.redirect(`/admin/orcamentos/${id}?ok=pdf`);
     const msg = validos.length ? resumoEnvio(r) : 'Orçamento criado sem enviar.';
     return res.redirect(`/admin/orcamentos/${id}?msg=${encodeURIComponent(msg)}${r.falhas.length ? '&falha=1' : ''}`);
   });
