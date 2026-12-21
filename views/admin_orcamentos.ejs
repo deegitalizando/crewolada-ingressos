@@ -42,7 +42,7 @@
       </form>
     </header>
 
-    <%- include('partials/orcamentos_nav') %>
+    <%- include('partials/admin_nav') %>
 
     <main class="card">
       <h3 style="margin-top:0">Novo orçamento</h3>
@@ -55,18 +55,18 @@
       </div>
 
       <div class="from-conv">
-        <div class="sec">Ou a partir de um convite recebido</div>
+        <div class="sec">Ou responder um pedido de orçamento recebido</div>
         <% if (!convites.length) { %>
-          <p class="hint" style="text-align:left; margin:6px 0 0">Nenhum convite recebido ainda (eles chegam pela página <a href="/contato" target="_blank" style="color:var(--accent)">/contato</a>).</p>
+          <p class="hint" style="text-align:left; margin:6px 0 0">Nenhum pedido recebido ainda (eles chegam pela página <a href="/contato" target="_blank" style="color:var(--accent)">/contato</a>).</p>
         <% } else { %>
-          <form action="/admin/orcamentos/novo" method="GET" class="conv-row">
+          <form action="/admin/orcamentos/responder" method="GET" class="conv-row">
             <select name="convite" required>
-              <option value="">Selecione o convite...</option>
+              <option value="">Selecione o pedido...</option>
               <% convites.forEach(function(c) { %>
                 <option value="<%= c.id %>"><%= c.label %><%= c.temOrcamento ? '  ✓ já tem orçamento' : '' %></option>
               <% }) %>
             </select>
-            <button type="submit">Gerar orçamento</button>
+            <button type="submit">Responder</button>
           </form>
         <% } %>
       </div>

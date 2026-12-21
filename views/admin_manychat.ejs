@@ -105,6 +105,8 @@
       <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
     </header>
 
+    <%- include('partials/admin_nav') %>
+
     <% if (msg === 'salvo') { %><div class="flash">Salvo. Vale a partir do próximo comentário ou mensagem.</div><% } %>
     <% if (msg === 'regra_incompleta') { %><div class="flash err">Preencha o nome, a mensagem do Direct e pelo menos uma palavra-chave (ou escolha "Qualquer comentário").</div><% } %>
     <% if (msg === 'limite') { %><div class="flash err">Limite de automações atingido. Remova alguma antes de criar outra.</div><% } %>

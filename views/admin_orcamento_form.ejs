@@ -34,6 +34,8 @@
     .actions button, .actions a button { margin: 0; font-size: 13px; padding: 13px 12px; }
     .btn-wa { background: #25D366 !important; color: #04210f !important; }
     .btn-mail { background: #1E8FE5 !important; color: #fff !important; }
+    .btn-both { margin: 0 0 12px; font-size: 15px; padding: 15px 12px; }
+    .more-send summary { cursor: pointer; color: var(--text-dim); font-size: 13px; margin-bottom: 10px; }
     .send-status { margin-top: 12px; font-size: 14px; min-height: 20px; }
     .send-status.err { color: #fca5a5; } .send-status.good { color: #86efac; }
     .log { font-size: 13px; color: var(--text-dim); margin: 14px 0 0; padding-left: 18px; }
@@ -64,7 +66,7 @@
       </form>
     </header>
 
-    <%- include('partials/orcamentos_nav') %>
+    <%- include('partials/admin_nav') %>
 
     <% if (!isNew) { %>
     <main class="card">
@@ -74,6 +76,13 @@
       </div>
       <div class="orc-stripe"></div>
       <% if (ok) { %><div class="ok"><%= ok %></div><% } %>
+      <% if (typeof sendError !== 'undefined' && sendError) { %><div class="alert"><%= sendError %></div><% } %>
+      <% var temWa = !!o.cliente.whatsapp, temMail = !!o.cliente.email; %>
+      <button type="button" class="btn-both" data-send="ambos" <%= temWa || temMail ? '' : 'disabled title="Cadastre o WhatsApp ou o e-mail do cliente"' %>>
+        Enviar por <%= temWa && temMail ? 'WhatsApp e e-mail' : temWa ? 'WhatsApp' : temMail ? 'e-mail' : 'WhatsApp e e-mail' %>
+      </button>
+      <details class="more-send">
+        <summary>Outras formas de enviar</summary>
       <div class="actions">
         <a href="/admin/orcamentos/<%= o.id %>/pdf" target="_blank"><button type="button" class="btn-secondary">Ver PDF</button></a>
         <a href="/admin/orcamentos/<%= o.id %>/pdf?download=1"><button type="button" class="btn-secondary">Baixar PDF</button></a>
@@ -83,13 +92,14 @@
         <button type="button" class="btn-secondary" id="share-pdf">Compartilhar PDF</button>
         <button type="button" class="btn-secondary" id="copy-link" data-url="<%= o.publicUrl %>">Copiar link do PDF</button>
       </div>
-      <div class="send-status" id="send-status"></div>
       <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ N8N_WEBHOOK_URL não está configurada no servidor: os envios automáticos por e-mail/WhatsApp não vão funcionar. Use "Abrir no meu WhatsApp" ou "Compartilhar PDF".</p><% } %>
       <p class="hint" style="text-align:left; margin-bottom:0">
         <strong>E-mail</strong> e <strong>Enviar PDF no WhatsApp</strong> saem pelo n8n com o PDF anexado.
         <strong>Abrir no meu WhatsApp</strong> abre a conversa com a mensagem pronta e o link do PDF.
         <strong>Compartilhar PDF</strong> (no celular) manda o arquivo direto para qualquer app.
       </p>
+      </details>
+      <div class="send-status" id="send-status"></div>
       <% if (o.envios.length) { %>
         <ul class="log">
           <% o.envios.slice().reverse().forEach(function(e) { %>
@@ -191,6 +201,7 @@
           <label>Validade (dias)<input type="number" min="1" max="365" name="validadeDias" value="<%= o.validadeDias %>" /></label>
           <label class="full">Condições de pagamento<textarea class="ta" name="condicoes"><%= o.condicoes %></textarea></label>
           <label class="full">Observações<textarea class="ta" name="observacoes"><%= o.observacoes %></textarea></label>
+          <label class="full">Recado que vai junto na mensagem (opcional)<textarea class="ta" name="mensagem" maxlength="600" placeholder="Ex.: Fechando até sexta, a iluminação sai de brinde."><%= o.mensagem || '' %></textarea></label>
         </div>
 
         <button type="submit" style="margin-top:22px"><%= isNew ? 'Gerar orçamento' : 'Salvar alterações' %></button>
@@ -293,7 +304,8 @@
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canal: canal })
           }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
             .then(function (x) {
-              if (x.ok) say(canal === 'email' ? 'Orçamento enviado por e-mail! ✅' : 'Orçamento enviado no WhatsApp! ✅', 'good');
+              if (x.ok && canal === 'ambos') say(x.j.resumo, x.j.falhas && x.j.falhas.length ? 'err' : 'good');
+              else if (x.ok) say(canal === 'email' ? 'Orçamento enviado por e-mail! ✅' : 'Orçamento enviado no WhatsApp! ✅', 'good');
               else say(x.j.error || 'Falha ao enviar.', 'err');
             })
             .catch(function () { say('Falha de conexão. Tente novamente.', 'err'); })

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Relatórios - Painel Admin - <%= eventInfo.name %></title>
+  <%- include('partials/head') %>
+  <style>
+    .rh { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
+    .rh h2 { margin: 0; font-size: 26px; }
+    .rh p { margin: 4px 0 0; color: var(--text-dim); font-size: 14px; }
+    .rh button { margin: 0; width: auto; padding: 10px 16px; font-size: 13px; }
+    .per { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+    .per .tab { cursor: pointer; }
+    .per form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 0 0 0 auto; }
+    .per label { font-size: 12px; color: var(--text-dim); margin: 0; }
+    .per input { padding: 8px 10px; font-size: 13px; width: auto; }
+    .per button { margin: 0; width: auto; padding: 9px 14px; font-size: 13px; }
+    .sec { font-family: 'Bricolage Grotesque', sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-size: 15px; font-weight: 800; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .sec a { font-family: inherit; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 700; color: var(--text); border: 1px solid var(--card-border); border-radius: 4px; padding: 6px 10px; text-decoration: none; }
+    .kp { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kp div { background: #111; border: 1px solid var(--card-border); border-radius: 6px; padding: 12px; }
+    .kp span { display: block; font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .05em; }
+    .kp strong { display: block; font-size: 22px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kp small { color: var(--text-dim); font-size: 12px; }
+    .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .cols h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .05em; }
+    table.rt { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.rt th, table.rt td { text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.07); }
+    table.rt th { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .05em; }
+    table.rt td.n, table.rt th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bars { display: flex; align-items: flex-end; gap: 3px; height: 110px; margin: 6px 0 4px; }
+    .bars i { flex: 1; min-width: 3px; background: var(--accent); border-radius: 2px 2px 0 0; position: relative; }
+    .bars-legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); }
+    .empty { color: var(--text-dim); font-size: 14px; margin: 0; }
+    @media print {
+      .no-print, .logout-form, .lgpd-banner { display: none !important; }
+      body { background: #fff; color: #000; }
+      .card, .kp div { background: #fff !important; border-color: #ccc !important; color: #000; }
+      .kp span, .cols h4, table.rt th, .rh p { color: #555 !important; }
+      .sec { color: #000; }
+      .bars i { background: #444; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm no-print">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="<%= eventInfo.name %>" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
+    </header>
+
+    <div class="no-print"><%- include('partials/admin_nav') %></div>
+
+    <div class="rh">
+      <div>
+        <h2>Relatórios</h2>
+        <p><%= per.label %> · gerado em <%= geradoEm %></p>
+      </div>
+      <button type="button" class="btn-secondary no-print" onclick="window.print()">Imprimir / salvar PDF</button>
+    </div>
+
+    <main class="card no-print">
+      <div class="per">
+        <% [['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['ano', 'Este ano'], ['tudo', 'Tudo']].forEach(function(p) { %>
+          <a href="?p=<%= p[0] %>" class="tab<%= per.preset === p[0] ? ' active' : '' %>"><%= p[1] %></a>
+        <% }) %>
+        <form method="GET">
+          <label>De<br><input type="date" name="de" value="<%= per.de > '2000-01-01' ? per.de : '' %>" /></label>
+          <label>Até<br><input type="date" name="ate" value="<%= per.ate %>" /></label>
+          <button type="submit" class="btn-secondary">Filtrar</button>
+        </form>
+      </div>
+    </main>
+
+    <% var v = r.vendas; %>
+    <main class="card">
+      <div class="sec">Vendas de ingressos <a class="no-print" href="/admin/relatorios/vendas.csv?<%= qs %>">Baixar CSV</a></div>
+      <div class="kp">
+        <div><span>Faturamento</span><strong><%= v.faturamento %></strong><small><%= v.pedidos %> pedidos pagos</small></div>
+        <div><span>Ingressos vendidos</span><strong><%= v.ingressos %></strong><small>+ <%= v.cortesias %> cortesias</small></div>
+        <div><span>Ticket médio</span><strong><%= v.ticketMedio %></strong><small>por pedido</small></div>
+        <div><span>Cancelados</span><strong><%= v.cancelados %></strong><small><%= v.reembolsado %> reembolsados</small></div>
+      </div>
+      <% if (v.porDia.length > 1) { %>
+        <h4 style="margin:0; font-size:13px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.05em">Faturamento por dia</h4>
+        <div class="bars"><% v.porDia.forEach(function(d) { %><i style="height:<%= d.h %>%" title="<%= d.label %>: <%= d.valor %> (<%= d.ingressos %> ingressos)"></i><% }) %></div>
+        <div class="bars-legend"><span><%= v.porDia[0].label %></span><span><%= v.porDia[v.porDia.length - 1].label %></span></div>
+      <% } %>
+      <div class="cols" style="margin-top:16px">
+        <div>
+          <h4>Por evento</h4>
+          <% if (!v.porEvento.length) { %><p class="empty">Nenhuma venda no período.</p><% } else { %>
+          <table class="rt"><thead><tr><th>Evento</th><th class="n">Ingressos</th><th class="n">Faturamento</th></tr></thead><tbody>
+            <% v.porEvento.forEach(function(e) { %><tr><td><%= e.nome %></td><td class="n"><%= e.ingressos %><%= e.cortesias ? ' +' + e.cortesias : '' %></td><td class="n"><%= e.faturamentoLabel %></td></tr><% }) %>
+          </tbody></table><% } %>
+        </div>
+        <div>
+          <h4>Forma de pagamento</h4>
+          <% if (!v.porPagamento.length) { %><p class="empty">-</p><% } else { %>
+          <table class="rt"><tbody>
+            <% v.porPagamento.forEach(function(x) { %><tr><td><%= x.label %></td><td class="n"><%= x.n %></td><td class="n"><%= x.pct %></td></tr><% }) %>
+          </tbody></table><% } %>
+        </div>
+      </div>
+      <p class="hint no-print" style="text-align:left; margin-bottom:0">Para o detalhe de um evento (lotes, horários, entrada na portaria), veja o <a href="/admin/relatorio" style="color:var(--accent)">Relatório do evento</a>.</p>
+    </main>
+
+    <% var p = r.pedidos; %>
+    <main class="card">
+      <div class="sec">Pedidos de orçamento <a class="no-print" href="/admin/relatorios/pedidos-orcamento.csv?<%= qs %>">Baixar CSV</a></div>
+      <div class="kp">
+        <div><span>Recebidos</span><strong><%= p.total %></strong><small><%= p.comEmail %> com e-mail</small></div>
+        <div><span>Sem resposta</span><strong><%= p.semResposta %></strong><small><a href="/admin/contatos" style="color:var(--accent)">responder</a></small></div>
+        <div><span>Respondidos</span><strong><%= p.respondidos %></strong><small><%= p.taxaResposta %> dos pedidos</small></div>
+        <div><span>Tempo de resposta</span><strong><%= p.tempoMedio %></strong><small>média até o 1º envio</small></div>
+      </div>
+      <% if (p.total) { %>
+      <div class="cols">
+        <div><h4>Status</h4><table class="rt"><tbody><% p.porStatus.forEach(function(x) { %><tr><td><%= x.label %></td><td class="n"><%= x.n %></td><td class="n"><%= x.pct %></td></tr><% }) %></tbody></table></div>
+        <div><h4>O que pediram</h4><table class="rt"><tbody><% p.porConvite.forEach(function(x) { %><tr><td><%= x.label %></td><td class="n"><%= x.n %></td><td class="n"><%= x.pct %></td></tr><% }) %></tbody></table></div>
+        <div><h4>Tipo de evento</h4><table class="rt"><tbody><% p.porTipo.forEach(function(x) { %><tr><td><%= x.label %></td><td class="n"><%= x.n %></td><td class="n"><%= x.pct %></td></tr><% }) %></tbody></table></div>
+        <div><h4>Estado</h4><table class="rt"><tbody><% p.porUf.forEach(function(x) { %><tr><td><%= x.label %></td><td class="n"><%= x.n %></td><td class="n"><%= x.pct %></td></tr><% }) %></tbody></table></div>
+      </div>
+      <% } else { %><p class="empty">Nenhum pedido no período.</p><% } %>
+    </main>
+
+    <% var o = r.orcamentos; %>
+    <main class="card">
+      <div class="sec">Orçamentos <a class="no-print" href="/admin/relatorios/orcamentos.csv?<%= qs %>">Baixar CSV</a></div>
+      <div class="kp">
+        <div><span>Criados</span><strong><%= o.total %></strong><small><%= o.valorTotal %></small></div>
+        <div><span>Aguardando cliente</span><strong><%= o.enviados %></strong><small><%= o.valorAberto %></small></div>
+        <div><span>Aprovados</span><strong><%= o.aprovados %></strong><small><%= o.valorAprovado %></small></div>
+        <div><span>Taxa de aprovação</span><strong><%= o.taxaAprovacao %></strong><small><%= o.recusados %> recusados · <%= o.rascunhos %> rascunhos</small></div>
+      </div>
+      <table class="rt"><thead><tr><th>Marca</th><th class="n">Orçamentos</th><th class="n">Valor</th><th class="n">Aprovados</th><th class="n">Valor aprovado</th></tr></thead><tbody>
+        <% o.porMarca.forEach(function(m) { %><tr><td><%= m.label %></td><td class="n"><%= m.n %></td><td class="n"><%= m.valor %></td><td class="n"><%= m.aprovados %></td><td class="n"><%= m.valorAprovado %></td></tr><% }) %>
+      </tbody></table>
+    </main>
+  </div>
+</body>
+</html>

@@ -638,3 +638,12 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(229, 167, 
 .stat-box, .refund-box, .ticket-list a, .scan-result { border-radius: 6px; }
 .qty-btn { border-radius: 4px; color: var(--accent); }
 .legal-footer h4, .legal h3 { text-transform: uppercase; letter-spacing: 0.08em; }
+
+/* Admin menu: area groups on top, the pages of the current area below. */
+.admin-nav { margin: 0 0 12px; }
+.admin-nav-groups { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 0 0 8px; background: #111; border: 1px solid var(--card-border); border-radius: 8px; }
+.admin-nav-group { flex: 1 1 auto; text-align: center; padding: 9px 12px; border-radius: 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; color: var(--text-dim); }
+.admin-nav-group:hover { color: var(--text); background: #1a1a1a; }
+.admin-nav-group.active { color: #000; background: var(--accent); }
+.admin-nav-sub { margin: 0; }
+@media (max-width: 560px) { .admin-nav-group { flex: 1 1 30%; padding: 8px 6px; font-size: 11px; } }

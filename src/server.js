@@ -49,6 +49,7 @@ const { registerContabilidadeRoutes } = require('./contabilidade');
 const { registerRelatorioRoutes } = require('./relatorio');
 const { registerPesquisaRoutes } = require('./pesquisa');
 const { registerOrcamentosRoutes } = require('./orcamentos');
+const { registerRelatoriosRoutes } = require('./relatorios');
 const { registerSorteioRoutes } = require('./sorteio');
 const { registerComprovanteRoutes, buildAdminWhatsappReceiptLink, sendReceiptNotification } = require('./comprovante');
 const { isValidCpf } = require('./cpf');
@@ -115,6 +116,7 @@ app.use((req, res, next) => {
 // Admin pages get the installable-app tags (manifest, "Crew Admin" icon) in views/partials/head.ejs.
 app.use((req, res, next) => {
   res.locals.adminPage = /^\/(admin|contabilidade|downloads|validador)/.test(req.path);
+  res.locals.adminPath = req.path; // highlights the current page in views/partials/admin_nav.ejs
   next();
 });
 
@@ -1814,6 +1816,7 @@ registerEventosRoutes(app, {
 });
 registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
+registerRelatoriosRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerSorteioRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 require('./ademicon').registerAdemiconRoutes(app, { requireAdminAuth, eventInfo, formatDatetimeBrasiliaDisplay });
 registerMusicaPersonalizadaRoutes(app, { eventInfo });

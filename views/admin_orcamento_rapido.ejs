@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <title>Responder pedido de <%= c.nome %> - Painel Admin</title>
+  <%- include('partials/head') %>
+  <style>
+    .orc-stripe { height: 4px; background: linear-gradient(90deg, #EC1C8C 0 33.3%, #E5A71B 33.3% 66.6%, #1E8FE5 66.6%); border-radius: 2px; margin: 0 0 18px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .topbar h3 { margin: 0; }
+    .back { color: var(--text-dim); font-size: 13px; text-decoration: none; }
+    .sec-title { font-family: 'Bricolage Grotesque', sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-size: 13px; font-weight: 800; margin: 22px 0 10px; }
+    .resumo { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; font-size: 14px; margin: 0; }
+    .resumo dt { color: var(--text-dim); } .resumo dd { margin: 0; word-break: break-word; }
+    .marca-switch { display: flex; gap: 8px; }
+    .marca-switch label { flex: 1; flex-direction: row; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--card-border); border-radius: 6px; cursor: pointer; color: var(--text); font-weight: 700; font-size: 15px; }
+    .marca-switch input { width: auto; padding: 0; accent-color: var(--accent); }
+    .marca-switch label:has(input:checked) { border-color: var(--accent); background: rgba(229,167,27,.1); }
+    .linha { display: grid; grid-template-columns: minmax(0, 1fr) 150px 36px; gap: 8px; margin-bottom: 8px; }
+    .linha input { padding: 11px 12px; font-size: 14px; width: 100%; }
+    .linha .rm { margin: 0; width: 36px; height: 42px; padding: 0; background: transparent; border: 1px solid rgba(239,68,68,.4); color: #fca5a5; font-size: 18px; }
+    .total { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 12px 14px; background: #000; border-left: 4px solid var(--accent); border-radius: 4px; font-weight: 800; font-size: 20px; }
+    .total strong { color: #F6C441; }
+    textarea.ta { width: 100%; background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 4px; padding: 10px 12px; color: var(--text); font: inherit; font-size: 14px; min-height: 70px; box-sizing: border-box; }
+    .canais { display: flex; flex-wrap: wrap; gap: 8px; }
+    .canais label { flex: 1; min-width: 200px; flex-direction: row; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--card-border); border-radius: 6px; color: var(--text); font-size: 14px; }
+    .canais input { width: auto; padding: 0; accent-color: var(--accent); }
+    .canais small { color: var(--text-dim); display: block; }
+    .ja-tem { background: rgba(30,143,229,.08); border: 1px solid rgba(30,143,229,.35); border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+    .ja-tem a { color: var(--accent); font-weight: 700; }
+    @media (max-width: 560px) { .resumo { grid-template-columns: 1fr; } .resumo dd { margin-bottom: 6px; } .linha { grid-template-columns: 1fr 110px 36px; } }
+  </style>
+</head>
+<body>
+  <div class="page page-wide">
+    <header class="hero hero-sm">
+      <img class="logo logo-sm" src="/img/logo.jpg" alt="Crewolada" />
+      <h1>Painel Admin</h1>
+      <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
+    </header>
+
+    <%- include('partials/admin_nav') %>
+
+    <main class="card">
+      <div class="topbar">
+        <h3>Responder <%= c.nome %></h3>
+        <a class="back" href="/admin/contatos">← Pedidos de orçamento</a>
+      </div>
+      <div class="orc-stripe"></div>
+
+      <% if (existentes.length) { %>
+        <div class="ja-tem">Este pedido já tem orçamento:
+          <% existentes.forEach(function(x, i) { %><%= i ? ', ' : ' ' %><a href="/admin/orcamentos/<%= x.id %>"><%= x.numero %></a> (<%= x.statusLabel.toLowerCase() %>, <%= x.totalLabel %>)<% }) %>.
+          Responder de novo cria um orçamento novo.
+        </div>
+      <% } %>
+
+      <dl class="resumo">
+        <dt>Quer</dt><dd><%= c.convidar %></dd>
+        <dt>Evento</dt><dd><%= c.tipoEvento %> · <%= c.when %></dd>
+        <dt>Local</dt><dd><%= c.where %></dd>
+        <% if (c.publico) { %><dt>Público</dt><dd><%= c.publico %></dd><% } %>
+        <% if (c.duracao) { %><dt>Duração</dt><dd><%= c.duracao %></dd><% } %>
+        <% if (c.estrutura) { %><dt>Som e luz</dt><dd><%= c.estrutura %><%= c.precisaEstrutura ? ' · ' + c.precisaEstrutura : '' %></dd><% } %>
+        <% if (c.orcamento) { %><dt>Orçamento</dt><dd><%= c.orcamento %><%= c.orcamentoValor ? ' (' + c.orcamentoValor + ')' : '' %></dd><% } %>
+        <% if (c.detalhes) { %><dt>Detalhes</dt><dd><%= c.detalhes %></dd><% } %>
+      </dl>
+    </main>
+
+    <main class="card">
+      <% if (error) { %><div class="alert"><%= error %></div><% } %>
+      <form method="POST" action="/admin/contatos/<%= c.id %>/responder" id="rapido">
+        <div class="sec-title" style="margin-top:0">Orçamento de</div>
+        <div class="marca-switch">
+          <% Object.keys(marcas).forEach(function(k) { %>
+            <label><input type="radio" name="marca" value="<%= k %>" <%= o.marca === k ? 'checked' : '' %> /> <%= marcas[k].label %></label>
+          <% }) %>
+        </div>
+
+        <div class="sec-title">Valores</div>
+        <div id="linhas">
+          <% o.itens.forEach(function(it) { %>
+            <div class="linha">
+              <input name="item_descricao[]" value="<%= it.descricao %>" placeholder="O que está incluso" />
+              <input name="item_valor[]" value="<%= it.valor ? String(it.valor.toFixed(2)).replace('.', ',') : '' %>" inputmode="decimal" placeholder="R$ 0,00" />
+              <button type="button" class="rm" title="Remover">×</button>
+              <input type="hidden" name="item_qtd[]" value="1" /><input type="hidden" name="item_detalhe[]" value="<%= it.detalhe %>" />
+            </div>
+          <% }) %>
+        </div>
+        <button type="button" class="btn-secondary" id="add" style="margin:4px 0 0; width:auto; padding:9px 14px; font-size:13px">+ Item</button>
+        <div class="total"><span>TOTAL</span><strong id="total">R$ 0,00</strong></div>
+
+        <div class="sec-title">Recado (opcional)</div>
+        <textarea class="ta" name="mensagem" maxlength="600" placeholder="Vai junto com o PDF. Ex.: Fechando até sexta, a iluminação sai de brinde."><%= o.mensagem || '' %></textarea>
+
+        <div class="sec-title">Enviar para <%= c.nome.split(' ')[0] %></div>
+        <div class="canais">
+          <label><input type="checkbox" name="canal" value="whatsapp" <%= c.whatsapp ? 'checked' : 'disabled' %> />
+            <span>WhatsApp<small><%= c.whatsappLabel || 'não informado' %></small></span></label>
+          <label><input type="checkbox" name="canal" value="email" <%= c.email ? 'checked' : 'disabled' %> />
+            <span>E-mail<small><%= c.email || 'não informado' %></small></span></label>
+        </div>
+        <% if (!n8nOk) { %><p class="hint" style="text-align:left">⚠️ N8N_WEBHOOK_URL não está configurada: o orçamento é criado, mas o envio automático vai falhar.</p><% } %>
+
+        <button type="submit" id="go" style="margin-top:18px">Criar e enviar orçamento</button>
+        <p class="hint" style="margin-bottom:0">Condições de pagamento, validade e observações saem do padrão. Precisa de mais detalhes?
+          <a href="/admin/orcamentos/novo?convite=<%= c.id %>" style="color:var(--accent)">Abrir o editor completo</a>.</p>
+      </form>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var box = document.getElementById('linhas');
+      var tot = document.getElementById('total');
+      function parseMoney(v) {
+        var s = String(v || '').replace(/[^\d,.-]/g, '');
+        if (!s) return 0;
+        if (s.indexOf(',') !== -1) s = s.replace(/\./g, '').replace(',', '.');
+        else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+        var n = Number(s);
+        return isFinite(n) ? n : 0;
+      }
+      function recalc() {
+        var t = 0;
+        box.querySelectorAll('input[name="item_valor[]"]').forEach(function (i) { t += parseMoney(i.value); });
+        tot.textContent = 'R$ ' + t.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      box.addEventListener('input', recalc);
+      box.addEventListener('click', function (e) {
+        if (!e.target.classList.contains('rm')) return;
+        if (box.children.length > 1) e.target.parentNode.remove(); else e.target.parentNode.querySelectorAll('input:not([type=hidden])').forEach(function (i) { i.value = ''; });
+        recalc();
+      });
+      document.getElementById('add').addEventListener('click', function () {
+        var row = box.firstElementChild.cloneNode(true);
+        row.querySelectorAll('input').forEach(function (i) { if (i.name !== "item_qtd[]") i.value = ''; });
+        box.appendChild(row);
+        row.querySelector('input').focus();
+        recalc();
+      });
+      document.getElementById('rapido').addEventListener('submit', function () {
+        var b = document.getElementById('go'); b.disabled = true; b.textContent = 'Enviando...';
+      });
+      recalc();
+    })();
+  </script>
+</body>
+</html>

@@ -187,6 +187,7 @@ function fromForm(body, existing) {
     validadeDias: Math.max(1, Math.min(365, parseInt(body.validadeDias, 10) || 15)),
     condicoes: clean(body.condicoes, 1500),
     observacoes: clean(body.observacoes, 2000),
+    mensagem: body.mensagem === undefined && existing ? existing.mensagem || '' : clean(body.mensagem, 600),
   };
 }
 
@@ -443,6 +444,7 @@ function buildMensagem(o) {
     `Orçamento: ${o.numero}\n` +
     `Valor total: ${brl(totals.total)}\n` +
     `Válido até: ${formatDateBr(addDaysIso(o.emissao, o.validadeDias))}\n\n` +
+    (o.mensagem ? `${o.mensagem}\n\n` : '') +
     `Ver o PDF: ${publicUrl(o)}\n\n` +
     'Qualquer dúvida é só chamar. Bora fazer essa festa acontecer! 🎧'
   );
@@ -480,6 +482,50 @@ async function sendOrcamento(o, config, canal) {
     },
     { timeout: 20000 }
   );
+}
+
+// Sends through every channel the client has (or the ones asked for) and
+// records each successful send in o.envios. Never throws: returns what was
+// sent and what failed, so one broken channel doesn't block the other.
+async function sendOrcamentoCanais(orcId, canais) {
+  const db = store.load();
+  const o = (db.orcamentos || {})[orcId];
+  if (!o) return { enviados: [], falhas: [{ canal: '', erro: 'Orçamento não encontrado.' }] };
+  const enviados = [];
+  const falhas = [];
+  for (const canal of canais) {
+    try {
+      await sendOrcamento(o, getConfig(db), canal);
+      enviados.push(canal);
+    } catch (err) {
+      console.error(`Erro ao enviar orçamento ${o.numero} (${canal}):`, err.message);
+      const known = /^(O cliente|N8N_WEBHOOK_URL)/.test(err.message);
+      falhas.push({ canal, erro: known ? err.message : 'Não foi possível enviar agora.' });
+    }
+  }
+  if (enviados.length) {
+    await store.withDb((d) => {
+      const x = (d.orcamentos || {})[orcId];
+      if (!x) return;
+      x.envios = x.envios || [];
+      enviados.forEach((canal) => x.envios.push({ canal, at: new Date().toISOString() }));
+      if (x.status === 'rascunho') x.status = 'enviado';
+      x.updatedAt = new Date().toISOString();
+    });
+  }
+  return { enviados, falhas };
+}
+
+function canaisDoCliente(o) {
+  return [o.cliente.whatsapp && 'whatsapp', o.cliente.email && 'email'].filter(Boolean);
+}
+
+const CANAL_LABEL = { whatsapp: 'WhatsApp', email: 'e-mail', 'whatsapp-manual': 'WhatsApp (manual)' };
+function resumoEnvio({ enviados, falhas }) {
+  const parts = [];
+  if (enviados.length) parts.push(`Enviado por ${enviados.map((c) => CANAL_LABEL[c] || c).join(' e ')} ✅`);
+  falhas.forEach((f) => parts.push(`Falhou no ${CANAL_LABEL[f.canal] || f.canal}: ${f.erro}`));
+  return parts.join(' · ');
 }
 
 // ---------------------------------------------------------------------
@@ -585,7 +631,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     };
   }
 
-  function renderForm(res, { o, isNew, error = '', ok = '' }) {
+  function renderForm(res, { o, isNew, error = '', ok = '', sendError = '' }) {
     const db = store.load();
     const convite = o.conviteId ? (db.contatos || {})[o.conviteId] : null;
     res.render('admin_orcamento_form', {
@@ -595,6 +641,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
       isNew,
       error,
       ok,
+      sendError,
       marcas: MARCAS,
       statusList: STATUS,
       config: getConfig(db),
@@ -668,6 +715,12 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     res.redirect('/admin/orcamentos?ok=config');
   });
 
+  app.get('/admin/orcamentos/responder', requireAdminAuth, (req, res) => {
+    const id = String(req.query.convite || '');
+    if (!(store.load().contatos || {})[id]) return res.redirect('/admin/orcamentos');
+    return res.redirect(`/admin/contatos/${encodeURIComponent(id)}/responder`);
+  });
+
   app.get('/admin/orcamentos/novo', requireAdminAuth, (req, res) => {
     const db = store.load();
     const convite = req.query.convite ? (db.contatos || {})[req.query.convite] : null;
@@ -704,7 +757,9 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     const o = (db.orcamentos || {})[req.params.id];
     if (!o) return res.redirect('/admin/orcamentos');
     const okMsg = { criado: 'Orçamento criado. Agora é só enviar!', salvo: 'Alterações salvas.' }[req.query.ok] || '';
-    return renderForm(res, { o, isNew: false, ok: okMsg });
+    const msg = String(req.query.msg || '').slice(0, 400);
+    if (msg && req.query.falha) return renderForm(res, { o, isNew: false, sendError: msg });
+    return renderForm(res, { o, isNew: false, ok: okMsg || msg });
   });
 
   app.post('/admin/orcamentos/:id', requireAdminAuth, async (req, res) => {
@@ -777,6 +832,66 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     return sendPdf(res, o, req.query.download ? 'attachment' : 'inline');
   });
 
+  // ---- Quick reply to a request from /contato: price, optional note, send.
+  function quickView(res, c, o, { error = '' } = {}) {
+    const db = store.load();
+    const existentes = Object.values(db.orcamentos || {})
+      .filter((x) => x.conviteId === c.id)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(view);
+    res.render('admin_orcamento_rapido', {
+      eventInfo,
+      c: { ...c, ...describeConvite(c, formatDatetimeBrasiliaDisplay), whatsappLabel: formatPhoneBr(c.whatsapp) },
+      o,
+      existentes,
+      marcas: MARCAS,
+      error,
+      n8nOk: Boolean(process.env.N8N_WEBHOOK_URL),
+    });
+  }
+
+  app.get('/admin/contatos/:id/responder', requireAdminAuth, (req, res) => {
+    const db = store.load();
+    const c = (db.contatos || {})[req.params.id];
+    if (!c) return res.redirect('/admin/contatos');
+    return quickView(res, c, quoteFromConvite(c, blank(db, 'djdee')));
+  });
+
+  app.post('/admin/contatos/:id/responder', requireAdminAuth, async (req, res) => {
+    const db0 = store.load();
+    const c = (db0.contatos || {})[req.params.id];
+    if (!c) return res.redirect('/admin/contatos');
+    // Client and event come from the request; only brand, items and note come from the form.
+    const draft = quoteFromConvite(c, blank(db0, req.body.marca));
+    const fromBody = fromForm({ ...req.body, status: 'rascunho' }, draft);
+    const o = { ...draft, marca: fromBody.marca, itens: fromBody.itens, mensagem: clean(req.body.mensagem, 600) };
+    if (!o.itens.length) return quickView(res, c, o, { error: 'Adicione pelo menos um item com valor.' });
+    if (!o.itens.some((it) => it.valor > 0)) return quickView(res, c, o, { error: 'Informe o valor de pelo menos um item.' });
+    const canais = toArray(req.body.canal).filter((x) => x === 'whatsapp' || x === 'email');
+    const id = crypto.randomUUID();
+    await store.withDb((db) => {
+      db.orcamentos = db.orcamentos || {};
+      const conv = db.contatos && db.contatos[c.id];
+      if (conv && (!conv.status || conv.status === 'novo')) conv.status = 'em-conversa';
+      db.orcamentos[id] = {
+        ...o,
+        id,
+        conviteId: c.id,
+        status: 'rascunho',
+        numero: nextNumero(db, o.emissao),
+        token: crypto.randomBytes(16).toString('hex'),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        envios: [],
+      };
+    });
+    const saved = store.load().orcamentos[id];
+    const validos = canais.filter((k) => canaisDoCliente(saved).includes(k));
+    const r = validos.length ? await sendOrcamentoCanais(id, validos) : { enviados: [], falhas: [] };
+    const msg = validos.length ? resumoEnvio(r) : 'Orçamento criado sem enviar.';
+    return res.redirect(`/admin/orcamentos/${id}?msg=${encodeURIComponent(msg)}${r.falhas.length ? '&falha=1' : ''}`);
+  });
+
   // Public link sent to the client (unguessable token, no admin login).
   app.get('/orcamento/:token', async (req, res) => {
     const token = String(req.params.token || '');
@@ -790,6 +905,12 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
     const db = store.load();
     const o = (db.orcamentos || {})[req.params.id];
     if (!o) return res.status(404).json({ error: 'Orçamento não encontrado.' });
+    if (req.body.canal === 'ambos') {
+      const canais = canaisDoCliente(o);
+      if (!canais.length) return res.status(400).json({ error: 'Cadastre o WhatsApp ou o e-mail do cliente.' });
+      const r = await sendOrcamentoCanais(o.id, canais);
+      return res.status(r.enviados.length ? 200 : 502).json({ ok: r.enviados.length > 0, ...r, resumo: resumoEnvio(r), error: r.enviados.length ? undefined : resumoEnvio(r) });
+    }
     const canal = ['email', 'whatsapp', 'whatsapp-manual'].includes(req.body.canal) ? req.body.canal : 'email';
 
     if (canal !== 'whatsapp-manual') {
@@ -815,6 +936,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
 
 module.exports = {
   registerOrcamentosRoutes,
+  STATUS,
   buildOrcamentoPdf,
   calcTotals,
   parseMoney,

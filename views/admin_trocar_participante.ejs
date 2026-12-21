@@ -23,22 +23,7 @@
       <h1>Painel Admin</h1>
       <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
     </header>
-    <nav class="tabs-row">
-      <a href="/admin" class="tab">Vendas</a>
-      <a href="/admin/eventos" class="tab active">Eventos</a>
-      <a href="/admin/ingressos" class="tab">Ingressos</a>
-      <a href="/admin/cortesias" class="tab">Cortesias</a>
-      <a href="/admin/contatos" class="tab">Convites</a>
-      <a href="/admin/afiliados" class="tab">Afiliados</a>
-      <a href="/admin/avisos" class="tab">Avisos</a>
-      <a href="/admin/links" class="tab">Links</a>
-      <a href="/admin/mensagens" class="tab">E-mail e WhatsApp</a>
-      <a href="/contabilidade" class="tab">Contabilidade</a>
-      <a href="/admin/relatorio" class="tab">Relatório</a>
-      <a href="/admin/orcamentos" class="tab">Orçamentos</a>
-      <a href="/admin/pesquisa" class="tab">Pesquisa</a>
-      <a href="/downloads" class="tab">Músicas</a>
-    </nav>
+    <%- include('partials/admin_nav') %>
 
     <% if (ok) { %><div class="alert" style="margin:0 16px 12px; background:rgba(34,197,94,0.15); border-color:#22c55e; color:#86efac"><%= ok %></div><% } %>
     <% if (erro) { %><div class="alert" style="margin:0 16px 12px"><%= erro %></div><% } %>
