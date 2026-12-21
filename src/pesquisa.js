@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const store = require('./store');
+const publico = require('./publico');
+const waFila = require('./waFila');
 
 // Audience survey ("pesquisa de publico"). Answers live in db.pesquisa keyed by
 // id, one entry per WhatsApp number (a second submission updates the first, so
@@ -202,6 +204,84 @@ function buildSummary(db) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Manual send of the survey to ticket buyers (/admin/pesquisa, "Enviar pesquisa").
+// Audience comes from src/publico.js (one entry per person); the message goes
+// through the protected WhatsApp queue (src/waFila.js), which also sends the
+// e-mail. Who already answered, or already got the link in an earlier send,
+// is left out unless the admin unticks it, so nobody is asked twice.
+// ---------------------------------------------------------------------------
+
+const MENSAGEM_PADRAO = 'Oi {nome}! Aqui é a Crewolada 🖤 Obrigado por fazer parte da {evento}! '
+  + 'Queremos muito saber o que você achou: responde nossa pesquisa rapidinha? Leva uns 2 minutos e ajuda a gente a fazer a próxima ainda melhor. {link}';
+const MAX_ENVIADOS = 20000;
+
+const baseUrl = () => (process.env.BASE_URL || 'https://crewolada.com').replace(/\/$/, '');
+const linkPesquisa = () => `${baseUrl()}/pesquisa?o=pos-festa`;
+const emailKey = (v) => String(v || '').trim().toLowerCase();
+const marcaPessoa = (p) => [phoneKey(p.whatsapp) && `f:${phoneKey(p.whatsapp)}`, emailKey(p.email) && `e:${emailKey(p.email)}`].filter(Boolean);
+
+function normalizarEnvio(body = {}) {
+  const evento = String(body.evento || '').trim();
+  // A form leaves unticked boxes out, so "missing" means "no" once the form says it sent the boxes.
+  const doForm = Boolean(body.filtros);
+  const marcado = (k, padrao) => (body[k] === undefined ? (doForm ? false : padrao) : body[k] === 'on' || body[k] === '1' || body[k] === true);
+  return {
+    evento, // '' = every event
+    acompanhantes: marcado('acompanhantes', true),
+    gratuitos: marcado('gratuitos', false),
+    pularRespondidos: marcado('pularRespondidos', true),
+    pularJaEnviados: marcado('pularJaEnviados', true),
+  };
+}
+
+function destinatariosEnvio(db, opts) {
+  const fontes = ['pagos'];
+  if (opts.acompanhantes) fontes.push('participantes');
+  if (opts.gratuitos) fontes.push('gratuitos');
+  const lista = publico.montarPublico(db, { fontes, eventos: opts.evento ? [opts.evento] : [] });
+
+  const respondidos = new Set();
+  Object.values(db.pesquisa || {}).forEach((r) => marcaPessoa(r).forEach((k) => respondidos.add(k)));
+  const jaEnviados = new Set(((db.pesquisaEnvio && db.pesquisaEnvio.enviados) || []).map(String));
+
+  let respondeu = 0;
+  let recebeu = 0;
+  const destinatarios = [];
+  lista.forEach((p) => {
+    const marcas = marcaPessoa(p);
+    if (opts.pularRespondidos && marcas.some((k) => respondidos.has(k))) { respondeu += 1; return; }
+    if (opts.pularJaEnviados && marcas.some((k) => jaEnviados.has(k))) { recebeu += 1; return; }
+    destinatarios.push(p);
+  });
+  return { destinatarios, puladosRespondidos: respondeu, puladosJaEnviados: recebeu, totalPublico: lista.length };
+}
+
+function previaEnvio(db, body) {
+  const opts = normalizarEnvio(body);
+  const r = destinatariosEnvio(db, opts);
+  return {
+    total: r.destinatarios.length,
+    comWhatsapp: r.destinatarios.filter((p) => p.whatsapp).length,
+    soEmail: r.destinatarios.filter((p) => !p.whatsapp && p.email).length,
+    puladosRespondidos: r.puladosRespondidos,
+    puladosJaEnviados: r.puladosJaEnviados,
+    exemplo: r.destinatarios.slice(0, 6).map((p) => p.nome || 'Sem nome'),
+  };
+}
+
+function painelEnvio(db) {
+  const e = db.pesquisaEnvio || {};
+  return {
+    mensagemPadrao: (e.ultimaMensagem || MENSAGEM_PADRAO),
+    link: linkPesquisa(),
+    eventos: publico.eventosComPedidos(db),
+    historico: (e.historico || []).slice(0, 10),
+    fila: waFila.resumo(db),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -250,7 +330,13 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
     const db = store.load();
     const summary = buildSummary(db);
     summary.rows = summary.rows.map((r) => ({ ...r, createdAtLabel: formatDatetimeBrasiliaDisplay(r.createdAt) }));
-    res.render('admin_pesquisa', { eventInfo, s: summary, baseUrl: process.env.BASE_URL || '' });
+    res.render('admin_pesquisa', {
+      eventInfo, s: summary, baseUrl: process.env.BASE_URL || '',
+      envio: painelEnvio(db),
+      envioOk: clean(req.query.envioOk, 300),
+      envioErro: clean(req.query.envioErro, 300),
+      fmt: (iso) => formatDatetimeBrasiliaDisplay(iso),
+    });
   });
 
   app.get('/admin/pesquisa/exportar.csv', requireAdminAuth, (req, res) => {
@@ -275,6 +361,52 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
     res.send('﻿' + lines.join('\r\n'));
   });
 
+  app.post('/admin/pesquisa/envio/previa', requireAdminAuth, (req, res) => {
+    res.json(previaEnvio(store.load(), req.body));
+  });
+
+  app.post('/admin/pesquisa/envio', requireAdminAuth, async (req, res) => {
+    let mensagem = String(req.body.mensagem || '').trim().slice(0, 2000);
+    if (!mensagem) return res.redirect('/admin/pesquisa?envioErro=' + encodeURIComponent('Escreva a mensagem.') + '#enviar');
+    // The link is the whole point of the message: add it if the admin removed it.
+    if (!/{{?\s*link\s*}}?/.test(mensagem)) mensagem += ' {link}';
+    // Double braces so the AI rewording (src/waFila.js) drops any version that loses {{link}} or {{nome}}.
+    mensagem = mensagem.replace(/(^|[^{]){\s*(\w+)\s*}(?!})/g, '$1{{$2}}');
+
+    const opts = normalizarEnvio(req.body);
+    const db = store.load();
+    const { destinatarios } = destinatariosEnvio(db, opts);
+    if (!destinatarios.length) {
+      return res.redirect('/admin/pesquisa?envioErro=' + encodeURIComponent('Ninguém para receber com esses filtros.') + '#enviar');
+    }
+    const ev = opts.evento ? publico.eventosComPedidos(db).find((x) => x.id === opts.evento) : null;
+    const nomeEvento = ev ? ev.name : 'Crewolada';
+
+    const r = await waFila.enfileirar({
+      origem: 'pesquisa',
+      titulo: `Pesquisa de satisfação · ${nomeEvento}`,
+      template: mensagem,
+      destinatarios: destinatarios.map((p) => ({ nome: p.nome, whatsapp: p.whatsapp, email: p.email })),
+      varsBase: { link: linkPesquisa(), evento: nomeEvento },
+    });
+
+    const now = new Date().toISOString();
+    await store.withDb((d) => {
+      d.pesquisaEnvio = d.pesquisaEnvio || {};
+      const enviados = new Set((d.pesquisaEnvio.enviados || []).map(String));
+      destinatarios.forEach((p) => marcaPessoa(p).forEach((k) => enviados.add(k)));
+      d.pesquisaEnvio.enviados = [...enviados].slice(-MAX_ENVIADOS);
+      d.pesquisaEnvio.ultimaMensagem = String(req.body.mensagem || '').trim().slice(0, 2000);
+      d.pesquisaEnvio.historico = [{
+        id: crypto.randomUUID(), em: now, evento: nomeEvento, total: destinatarios.length,
+        whatsapp: r.fila, soEmail: r.emailSo, ignorados: r.ignorados,
+      }, ...(d.pesquisaEnvio.historico || [])].slice(0, 30);
+    });
+
+    const ok = `${r.fila} na fila do WhatsApp (com e-mail junto)${r.emailSo ? `, ${r.emailSo} só por e-mail` : ''}${r.ignorados ? `, ${r.ignorados} pediram para sair` : ''}.`;
+    return res.redirect('/admin/pesquisa?envioOk=' + encodeURIComponent(ok) + '#enviar');
+  });
+
   app.post('/admin/pesquisa/:id/excluir', requireAdminAuth, async (req, res) => {
     await store.withDb((db) => {
       if (db.pesquisa) delete db.pesquisa[req.params.id];
@@ -283,4 +415,4 @@ function registerPesquisaRoutes(app, { requireAdminAuth, eventInfo, formatDateti
   });
 }
 
-module.exports = { registerPesquisaRoutes, buildSummary, validate, OPCOES };
+module.exports = { registerPesquisaRoutes, buildSummary, validate, OPCOES, previaEnvio, destinatariosEnvio, normalizarEnvio };
