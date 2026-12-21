@@ -458,23 +458,44 @@ const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&'
 // WhatsApp: straight through the Evolution API chip (/admin/automacoes), with
 // the PDF attached. The ticket n8n workflow used before answered 200 but only
 // sends WhatsApp for ticket resends, so quotes were marked as sent and never left.
-async function sendOrcamentoWhatsapp(o, config) {
+async function sendOrcamentoWhatsapp(o) {
   const automacoes = require('./automacoes');
   const cfg = automacoes.getState(store.load()).config.whatsapp;
   if (!cfg.evolutionUrl || !cfg.apiKey || !cfg.instancia) throw new Error('O WhatsApp (Evolution API) não está configurado em Automações.');
-  const pdf = await buildOrcamentoPdf(o, config);
+  const erro = (err) => (automacoes.apiError ? automacoes.apiError(err) : err.message);
+
+  // A disconnected chip answers sends with a bare 500: say what is really wrong.
+  let estado = '';
   try {
-    const r = await automacoes.waRequest(cfg, 'post', 'message/sendMedia', {
-      number: normalizePhone(o.cliente.whatsapp),
+    const st = await automacoes.waRequest(cfg, 'get', 'instance/connectionState');
+    estado = (st && ((st.instance && st.instance.state) || st.state)) || '';
+  } catch (err) {
+    throw new Error(`não consegui falar com a Evolution API (${erro(err)}). Confira o chip em Automações.`);
+  }
+  if (estado && estado !== 'open') throw new Error(`o chip do WhatsApp está "${estado}" (desconectado). Reconecte pelo QR Code em Automações e envie de novo.`);
+
+  const number = normalizePhone(o.cliente.whatsapp);
+  const texto = buildMensagem(o); // already carries the PDF link
+  // PDF as a document fetched from its public link (same way the rest of the app
+  // sends media through Evolution); if that fails, the text with the link alone.
+  try {
+    await automacoes.waRequest(cfg, 'post', 'message/sendMedia', {
+      number,
       mediatype: 'document',
       mimetype: 'application/pdf',
-      media: pdf.toString('base64'),
+      media: `${publicUrl(o)}.pdf`,
       fileName: fileNameFor(o),
-      caption: buildMensagem(o),
+      caption: texto,
     });
-    if (r && r.error) throw new Error(typeof r.error === 'string' ? r.error : JSON.stringify(r.error).slice(0, 200));
-  } catch (err) {
-    throw new Error(automacoes.apiError ? automacoes.apiError(err) : err.message);
+    return 'pdf';
+  } catch (errMedia) {
+    console.error(`Orçamento ${o.numero}: sendMedia falhou (${erro(errMedia)}), tentando só texto.`);
+    try {
+      await automacoes.waRequest(cfg, 'post', 'message/sendText', { number, text: texto });
+      return 'texto';
+    } catch (errText) {
+      throw new Error(erro(errText));
+    }
   }
 }
 
@@ -528,7 +549,7 @@ async function sendOrcamentoEmail(o, config) {
 async function sendOrcamento(o, config, canal) {
   if (canal === 'email' && !o.cliente.email) throw new Error('O cliente não tem e-mail cadastrado.');
   if (canal === 'whatsapp' && !o.cliente.whatsapp) throw new Error('O cliente não tem WhatsApp cadastrado.');
-  if (canal === 'whatsapp') return sendOrcamentoWhatsapp(o, config);
+  if (canal === 'whatsapp') return sendOrcamentoWhatsapp(o);
   return sendOrcamentoEmail(o, config);
 }
 
@@ -937,7 +958,7 @@ function registerOrcamentosRoutes(app, { requireAdminAuth, eventInfo, formatDate
 
   // Public link sent to the client (unguessable token, no admin login).
   app.get('/orcamento/:token', async (req, res) => {
-    const token = String(req.params.token || '');
+    const token = String(req.params.token || '').replace(/\.pdf$/, '');
     if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).send('Orçamento não encontrado.');
     const o = Object.values(store.load().orcamentos || {}).find((x) => x.token === token);
     if (!o) return res.status(404).send('Orçamento não encontrado.');
