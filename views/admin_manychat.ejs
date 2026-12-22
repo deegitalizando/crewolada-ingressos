@@ -123,6 +123,24 @@
       </form>
   <% } %>
 
+  <% function configurarApp(aberto) { %>
+      <details <%= aberto ? 'open' : '' %> style="margin-top:12px">
+        <summary><%= aberto ? 'Configuração única, antes do primeiro clique' : 'Configuração do app da Meta' %></summary>
+        <ol class="steps">
+          <li>No <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener" style="color:var(--accent)">painel da Meta</a>, abra o app que tem o Instagram (pode ser o mesmo que você já usa em outro projeto) e vá em <b>Instagram › Configuração da API com login do Instagram</b>.</li>
+          <li>Em <b>Configurações de login da empresa</b>, adicione este endereço em "URIs de redirecionamento do OAuth", sem apagar os outros:
+            <div class="bt-pre"><%= login.retorno %></div></li>
+          <li>Copie da mesma tela o <b>ID do app do Instagram</b> e a <b>Chave secreta do app do Instagram</b>. São diferentes do ID e da chave do app do Facebook.</li>
+          <li>Se o app não tiver acesso avançado, adicione o @<%= login.conta %> nas funções do app como testador do Instagram e aceite o convite no Instagram.</li>
+        </ol>
+        <form action="/admin/instagram/app" method="POST">
+          <label>ID do app do Instagram<input type="text" name="appId" inputmode="numeric" maxlength="40" value="<%= login.appId %>" required /></label>
+          <label>Chave secreta do app do Instagram <% if (login.temSegredo) { %><span class="bt-meta">(já salva; preencha só para trocar)</span><% } %>
+            <input type="password" name="appSecret" autocomplete="off" maxlength="200" <%= login.temSegredo ? 'placeholder=••••••••' : 'required' %> /></label>
+          <div class="bt-row"><button type="submit">Salvar</button></div>
+        </form>
+      </details>
+  <% } %>
   <div class="page page-wide">
     <header class="hero hero-sm">
       <img class="logo logo-sm" src="/img/logo.jpg" alt="Crewolada" />
@@ -138,10 +156,17 @@
 
     <% if (msg === 'token_vazio') { %><div class="flash err">Cole o token de acesso do Instagram.</div><% } %>
     <% if (msg === 'token_invalido') { %><div class="flash err">O Instagram recusou esse token: <%= erro %></div><% } %>
-    <% if (msg === 'conectado') { %><div class="flash">Instagram conectado como @<%= ig.username %>. Os comentários do último post já foram verificados (veja o resultado abaixo).</div><% } %>
+    <% if (msg === 'conectado') { %><div class="flash">Instagram conectado como @<%= ig.username %>. Os comentários do último post estão sendo verificados agora; atualize a página em um minuto para ver o resultado.</div><% } %>
     <% if (msg === 'webhook_ligado') { %><div class="flash">Pedido aceito pela Meta. Para confirmar, comente num post com outra conta: "Último evento recebido" deve mudar logo em seguida.</div><% } %>
     <% if (msg === 'webhook_erro') { %><div class="flash err">A Meta não ativou o recebimento: <%= erro %></div><% } %>
     <% if (msg === 'url_invalida') { %><div class="flash err">O endereço do n8n precisa começar com https:// e não pode ser o do próprio site.</div><% } %>
+    <% if (msg === 'app_salvo') { %><div class="flash">App salvo. Agora clique em "Conectar Instagram".</div><% } %>
+    <% if (msg === 'app_incompleto') { %><div class="flash err">Preencha o ID e a chave secreta do app do Instagram antes de conectar.</div><% } %>
+    <% if (msg === 'login_erro') { %>
+      <div class="flash err">O Instagram não foi conectado: <%= erro %>
+        <form action="/admin/instagram/entrar" method="POST" style="margin-top:10px"><input type="hidden" name="trocar" value="1" /><button type="submit" style="width:auto;padding:8px 14px;margin:0">Entrar com outra conta</button></form>
+      </div>
+    <% } %>
     <% if (msg === 'varrido') { %><div class="flash">Verificação concluída. Veja o resultado abaixo.</div><% } %>
 
     <section class="bt-card">
@@ -176,17 +201,26 @@
         <form action="/manychat/instagram/auto" method="POST" class="bt-row">
           <label class="bt-switch" style="margin:0 !important"><input type="checkbox" name="verificarAuto" <%= ig.verificarAuto ? 'checked' : '' %> onchange="this.form.submit()" /> Verificar comentários novos automaticamente</label>
         </form>
-        <% if (!ig.viaEnv) { %>
-          <form action="/manychat/instagram/desconectar" method="POST" class="bt-row" onsubmit="return confirm('Desconectar o Instagram?')"><button type="submit" class="secondary">Desconectar</button></form>
-        <% } %>
+        <div class="bt-row">
+          <% if (login.pronto) { %><form action="/admin/instagram/entrar" method="POST"><button type="submit" class="secondary">Conectar de novo</button></form><% } %>
+          <% if (!ig.viaEnv) { %><form action="/manychat/instagram/desconectar" method="POST" onsubmit="return confirm('Desconectar o Instagram?')"><button type="submit" class="secondary">Desconectar</button></form><% } %>
+        </div>
+        <% configurarApp(false); %>
       <% } else { %>
-        <p class="hint">Cole o token de acesso do @festacrewolada, que pode ser o mesmo da credencial do Instagram usada no n8n. Assim que conectar, o site responde os comentários do último post que combinarem com uma automação e passa a verificar os novos a cada <%= ig.intervaloMin %> min.</p>
-        <form action="/manychat/instagram/conectar" method="POST">
-          <label>Token de acesso <span class="bt-meta">(começa com IGAA… ou EAA…. Precisa das permissões de comentários e mensagens. Fica só no servidor e não aparece de novo nesta página)</span>
-            <input type="password" name="token" autocomplete="off" required />
-          </label>
-          <div class="bt-row"><button type="submit">Conectar e responder o último post</button></div>
-        </form>
+        <p class="hint">Clique no botão, entre como @<%= login.conta %> e toque em <b>Permitir</b>. O site responde os comentários do último post que combinarem com uma automação e passa a verificar os novos a cada <%= ig.intervaloMin %> min.</p>
+        <% if (login.pronto) { %>
+          <div class="bt-row"><form action="/admin/instagram/entrar" method="POST"><button type="submit">Conectar Instagram</button></form></div>
+        <% } %>
+        <% configurarApp(!login.pronto); %>
+        <details>
+          <summary>Conectar colando um token</summary>
+          <form action="/manychat/instagram/conectar" method="POST">
+            <label>Token de acesso <span class="bt-meta">(começa com IGAA… ou EAA…. Precisa das permissões de comentários e mensagens. Fica só no servidor e não aparece de novo nesta página)</span>
+              <input type="password" name="token" autocomplete="off" required />
+            </label>
+            <div class="bt-row"><button type="submit">Conectar com o token</button></div>
+          </form>
+        </details>
       <% } %>
     </section>
 

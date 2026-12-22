@@ -129,7 +129,7 @@ function getMC(db) {
     log: Array.isArray(m.log) ? m.log : [],
     vistos: m.vistos && typeof m.vistos === 'object' ? m.vistos : {},
     tentativas: m.tentativas && typeof m.tentativas === 'object' ? m.tentativas : {},
-    // Meta webhook: { verifyToken, appSecret?, encaminharUrl, ligadoEm, ultimoEventoEm, erro, erroEncaminhar }
+    // Instagram app + Meta webhook: { appId?, appSecret?, verifyToken, verificadoEm, encaminharUrl, ligadoEm, ultimoEventoEm, erro, erroEncaminhar }
     webhook: m.webhook && typeof m.webhook === 'object' ? m.webhook : {},
     // Instagram connection: { token?, tokenEm, id, idApp?, username, tokenEnvio?, verificarAuto, ultimaVarredura, erro }
     ig: m.ig && typeof m.ig === 'object' ? m.ig : {},
@@ -388,7 +388,7 @@ async function despachar(envio, r, msg) {
 // changing the Meta webhook or the n8n workflows; the Direct keywords still come via n8n.
 
 const PRIVATE_REPLY_MS = 7 * 24 * 3600 * 1000; // Meta: private replies up to 7 days after the comment
-const tokenAtual = (mc) => process.env.INSTAGRAM_ACCESS_TOKEN || (mc.ig && mc.ig.token) || '';
+const tokenAtual = (mc) => (mc.ig && mc.ig.token) || process.env.INSTAGRAM_ACCESS_TOKEN || '';
 let varrendo = false;
 
 const conectar = (token) => instagram.client(token).conta();
@@ -496,6 +496,7 @@ async function varrer(deps, { posts = 3, reavaliar = false } = {}) {
 // POST /api/webhooks/instagram. The app has a single callback URL, so whatever the
 // rules do not answer goes on to n8n (the AI agent), as if Meta had called it.
 
+const appId = (mc) => mc.webhook.appId || process.env.INSTAGRAM_APP_ID || '';
 const segredoApp = (mc) => mc.webhook.appSecret || process.env.INSTAGRAM_APP_SECRET || '';
 
 function assinaturaConfere(segredo, corpo, header) {
@@ -616,7 +617,7 @@ async function receberWebhook(payload, corpo, assinatura, deps) {
 const RENOVAR_MS = 7 * 24 * 3600 * 1000;
 async function renovarToken() {
   const { ig } = getMC(store.load());
-  if (process.env.INSTAGRAM_ACCESS_TOKEN || !ig.token || ig.token.startsWith('EAA')) return;
+  if (!ig.token || ig.token.startsWith('EAA')) return;
   const agora = Date.now();
   if (agora - Date.parse(ig.tokenEm || 0) < RENOVAR_MS || agora - Date.parse(ig.renovacaoEm || 0) < 24 * 3600 * 1000) return;
   let novo = null;
@@ -659,6 +660,7 @@ function lerRegra(body) {
 
 function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
   const baseUrl = () => (process.env.BASE_URL || 'https://crewolada.com').replace(/\/$/, '');
+  const urlRetorno = () => `${baseUrl()}/admin/instagram/retorno`; // registered in the Meta app
   const fullDeps = () => ({ ...deps, baseUrl: baseUrl() });
   const salvar = (fn) => store.withDb((db) => { const mc = getMC(db); fn(mc); db.manychat = mc; });
 
@@ -684,6 +686,13 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       msg: req.query.msg || null,
       erro: clean(req.query.erro, 300),
       editar: req.query.editar || null,
+      login: {
+        pronto: Boolean(appId(mc) && segredoApp(mc)),
+        appId: appId(mc),
+        temSegredo: Boolean(segredoApp(mc)),
+        retorno: urlRetorno(),
+        conta: contaEsperada(),
+      },
       webhook: {
         url: `${baseUrl()}/api/webhooks/instagram`,
         verifyToken: mc.webhook.verifyToken,
@@ -696,7 +705,7 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       },
       ig: {
         conectado: Boolean(tokenAtual(mc)),
-        viaEnv: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
+        viaEnv: !mc.ig.token && Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
         username: mc.ig.username || '',
         verificarAuto: mc.ig.verificarAuto !== false,
         ultimaVarredura: mc.ig.ultimaVarredura || null,
@@ -772,22 +781,74 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
     db.manychat = mc;
   });
 
-  app.post('/manychat/instagram/conectar', requireAdminAuth, async (req, res) => {
-    const token = clean(req.body.token, 1000).replace(/\s+/g, '');
-    if (!token) return res.redirect('/admin/instagram?msg=token_vazio#instagram');
-    let conta;
-    try {
-      conta = await conectar(token);
-    } catch (err) {
-      return res.redirect('/admin/instagram?msg=token_invalido&erro=' + encodeURIComponent(instagram.erroGraph(err)) + '#instagram');
-    }
+  // Throws, keeping the current connection, when the account is not the festa's.
+  async function guardarConexao(token) {
+    const conta = await conectar(token);
     await store.withDb((db) => {
       const mc = getMC(db);
       mc.ig = { token, tokenEm: new Date().toISOString(), ...conta, verificarAuto: true, erro: null };
       db.manychat = mc;
     });
-    // Answers the comments already on the latest post right away.
-    await guardarResumo(await varrer(fullDeps(), { posts: 1, reavaliar: true }));
+    // Meta already confirmed our address as the app's webhook: turns the events on too.
+    if (getMC(store.load()).webhook.verificadoEm) {
+      try {
+        const { envio } = await abrirConexao();
+        await envio.assinarWebhook();
+        await anotarWebhook({ ligadoEm: new Date().toISOString(), erro: null });
+      } catch (err) {
+        await anotarWebhook({ erro: 'Conectado, mas o recebimento na hora não ligou: ' + instagram.erroGraph(err) });
+      }
+    }
+    // Answers the comments already on the latest post, without holding the page.
+    varrer(fullDeps(), { posts: 1, reavaliar: true }).then(guardarResumo).catch((err) => console.error('[instagram] varredura:', err.message));
+  }
+
+  app.post('/manychat/instagram/conectar', requireAdminAuth, async (req, res) => {
+    const token = clean(req.body.token, 1000).replace(/\s+/g, '');
+    if (!token) return res.redirect('/admin/instagram?msg=token_vazio#instagram');
+    try {
+      await guardarConexao(token);
+    } catch (err) {
+      return res.redirect('/admin/instagram?msg=token_invalido&erro=' + encodeURIComponent(instagram.erroGraph(err)) + '#instagram');
+    }
+    res.redirect('/admin/instagram?msg=conectado#instagram');
+  });
+
+  // ---- "Conectar Instagram" button: click, allow, done.
+  app.post('/admin/instagram/app', requireAdminAuth, async (req, res) => {
+    const id = clean(req.body.appId, 40).replace(/\D/g, '');
+    const segredo = clean(req.body.appSecret, 200);
+    if (!id || (!segredo && !segredoApp(getMC(store.load())))) return res.redirect('/admin/instagram?msg=app_incompleto#instagram');
+    await salvar((mc) => { mc.webhook = { ...mc.webhook, appId: id, ...(segredo ? { appSecret: segredo } : {}) }; });
+    res.redirect('/admin/instagram?msg=app_salvo#instagram');
+  });
+
+  const COOKIE_STATE = 'ig_state';
+  app.post('/admin/instagram/entrar', requireAdminAuth, (req, res) => {
+    const mc = getMC(store.load());
+    if (!appId(mc) || !segredoApp(mc)) return res.redirect('/admin/instagram?msg=app_incompleto#instagram');
+    const state = crypto.randomBytes(18).toString('hex');
+    res.cookie(COOKIE_STATE, state, { httpOnly: true, sameSite: 'lax', maxAge: 15 * 60 * 1000, path: '/admin/instagram' });
+    res.redirect(instagram.urlLogin({ appId: appId(mc), redirectUri: urlRetorno(), state, trocarConta: req.body.trocar === '1' }));
+  });
+
+  app.get('/admin/instagram/retorno', requireAdminAuth, async (req, res) => {
+    const falhou = (texto) => res.redirect('/admin/instagram?msg=login_erro&erro=' + encodeURIComponent(texto) + '#instagram');
+    const state = req.cookies[COOKIE_STATE];
+    res.clearCookie(COOKIE_STATE, { path: '/admin/instagram' });
+    // The answer must belong to the click made in this browser.
+    if (!state || req.query.state !== state) return falhou(`O pedido expirou ou foi aberto em outro endereço. Entre no painel por ${baseUrl()} e clique em Conectar de novo.`);
+    if (req.query.error) {
+      return falhou(req.query.error === 'access_denied' ? 'A permissão não foi concedida no Instagram.' : clean(req.query.error_description || req.query.error, 200));
+    }
+    if (!req.query.code) return falhou('O Instagram não devolveu a autorização. Tente de novo.');
+    try {
+      const mc = getMC(store.load());
+      const token = await instagram.trocarCodigo({ appId: appId(mc), appSecret: segredoApp(mc), redirectUri: urlRetorno(), code: clean(req.query.code, 1000) });
+      await guardarConexao(token);
+    } catch (err) {
+      return falhou(instagram.erroGraph(err));
+    }
     res.redirect('/admin/instagram?msg=conectado#instagram');
   });
 
@@ -845,6 +906,7 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
   app.get('/api/webhooks/instagram', (req, res) => {
     const { verifyToken } = getMC(store.load()).webhook;
     if (req.query['hub.mode'] === 'subscribe' && verifyToken && req.query['hub.verify_token'] === verifyToken) {
+      anotarWebhook({ verificadoEm: new Date().toISOString() }).catch((err) => console.error('[instagram] webhook:', err.message));
       return res.type('text/plain').send(String(req.query['hub.challenge'] || ''));
     }
     res.sendStatus(403);

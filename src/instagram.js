@@ -16,6 +16,9 @@ function hostFor(token) {
 function erroGraph(err) {
   const e = err && err.response && err.response.data && err.response.data.error;
   if (e) return `${e.message || 'erro'}${e.code ? ` (código ${e.code}${e.error_subcode ? '/' + e.error_subcode : ''})` : ''}`;
+  // The login endpoint answers in another shape.
+  const login = err && err.response && err.response.data && err.response.data.error_message;
+  if (login) return login;
   return (err && err.message) || 'erro desconhecido';
 }
 
@@ -38,6 +41,38 @@ function tipoErro(err) {
   const sub = Number(err.response.data.error.error_subcode) || 0;
   if ((c === 10 || c === 200) && ![2534022, 1545041, 2018278].includes(sub)) return 'temporario';
   return 'definitivo';
+}
+
+// ---- "Conectar Instagram": Instagram Business Login (OAuth). The person clicks,
+// allows, and Instagram sends a code back to redirectUri, traded here for a 60-day token.
+const ESCOPOS = ['instagram_business_basic', 'instagram_business_manage_comments', 'instagram_business_manage_messages'];
+const hostLogin = (padrao) => (process.env.INSTAGRAM_GRAPH_HOST || padrao).replace(/\/$/, '');
+
+function urlLogin({ appId, redirectUri, state, trocarConta }) {
+  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: 'code', scope: ESCOPOS.join(','), state });
+  if (trocarConta) q.set('force_reauth', 'true'); // asks for the login even if another account is signed in
+  return `${hostLogin('https://www.instagram.com')}/oauth/authorize?${q}`;
+}
+
+async function trocarCodigo({ appId, appSecret, redirectUri, code }) {
+  const r = await axios.post(
+    `${hostLogin('https://api.instagram.com')}/oauth/access_token`,
+    new URLSearchParams({ client_id: appId, client_secret: appSecret, grant_type: 'authorization_code', redirect_uri: redirectUri, code: String(code).replace(/#_$/, '') }),
+    { timeout: 20000 },
+  );
+  const curto = (Array.isArray(r.data.data) ? r.data.data[0] : r.data) || {};
+  if (!curto.access_token) throw new Error('O Instagram não liberou o acesso. Tente conectar de novo.');
+  // Each permission can be switched off on the Instagram screen.
+  const dadas = String(curto.permissions || '');
+  if (dadas && ESCOPOS.some((e) => !dadas.includes(e))) {
+    throw new Error('Faltou permitir comentários ou mensagens. Conecte de novo e deixe todas as opções ligadas.');
+  }
+  const longo = await axios.get(`${hostLogin('https://graph.instagram.com')}/access_token`, {
+    params: { grant_type: 'ig_exchange_token', client_secret: appSecret, access_token: curto.access_token },
+    timeout: 20000,
+  });
+  if (!longo.data.access_token) throw new Error('O Instagram não devolveu o acesso de 60 dias. Tente conectar de novo.');
+  return longo.data.access_token;
 }
 
 function client(token) {
@@ -128,4 +163,4 @@ function client(token) {
   };
 }
 
-module.exports = { client, erroGraph, codigoErro, tipoErro, hostFor };
+module.exports = { client, urlLogin, trocarCodigo, erroGraph, codigoErro, tipoErro, hostFor };
