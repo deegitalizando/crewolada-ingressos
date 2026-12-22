@@ -221,7 +221,7 @@ async function buscarFotoInstagram(username) {
   const db = store.load();
   const ig = (db.manychat && db.manychat.ig) || {};
   const token = process.env.INSTAGRAM_ACCESS_TOKEN || ig.token || '';
-  if (!token || !ig.id) throw new Error('O Instagram da festa não está conectado (Comunicação > Automações / ManyChat).');
+  if (!token || !ig.id) throw new Error('O Instagram da festa não está conectado (Comunicação > Instagram).');
   const perfil = await instagram.client(token).perfilPublico(ig.id, username);
   if (!perfil || !perfil.profile_picture_url) throw new Error('O Instagram não devolveu a foto desse perfil.');
   const axios = require('axios');

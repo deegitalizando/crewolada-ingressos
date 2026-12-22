@@ -1,12 +1,12 @@
 const axios = require('axios');
 
-// Minimal Instagram Graph API client used by /manychat.
+// Minimal Instagram Graph API client used by /admin/instagram (src/manychat.js).
 // Works with both kinds of token:
 //   IGAA...  Instagram Login (graph.instagram.com)  - instagram_business_basic,
 //            instagram_business_manage_comments, instagram_business_manage_messages
 //   EAA...   Facebook Login / Page token (graph.facebook.com) - instagram_basic,
 //            instagram_manage_comments, instagram_manage_messages, pages_messaging
-const VERSION = process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0';
+const VERSION = process.env.INSTAGRAM_GRAPH_VERSION || 'v25.0';
 
 function hostFor(token) {
   if (process.env.INSTAGRAM_GRAPH_HOST) return process.env.INSTAGRAM_GRAPH_HOST.replace(/\/$/, ''); // tests / proxies
@@ -17,6 +17,27 @@ function erroGraph(err) {
   const e = err && err.response && err.response.data && err.response.data.error;
   if (e) return `${e.message || 'erro'}${e.code ? ` (código ${e.code}${e.error_subcode ? '/' + e.error_subcode : ''})` : ''}`;
   return (err && err.message) || 'erro desconhecido';
+}
+
+const codigoErro = (err) => {
+  const e = err && err.response && err.response.data && err.response.data.error;
+  return (e && Number(e.code)) || null;
+};
+
+// What to do with a failed send:
+//   temporario  network, Meta down or rate limit: try again later
+//   permissao   token expired: waits for a new connection
+//   definitivo  refused for this person/comment: trying again gives the same answer
+function tipoErro(err) {
+  if (!err || !err.response || err.response.status >= 500) return 'temporario';
+  const c = codigoErro(err);
+  if ([1, 2, 4, 17, 32, 80002, 613].includes(c)) return 'temporario';
+  if (c === 190) return 'permissao';
+  // 10 and 200 also mean "missing permission", except for the messaging-window and
+  // "person unavailable" subcodes, which are about this person only.
+  const sub = Number(err.response.data.error.error_subcode) || 0;
+  if ((c === 10 || c === 200) && ![2534022, 1545041, 2018278].includes(sub)) return 'temporario';
+  return 'definitivo';
 }
 
 function client(token) {
@@ -37,7 +58,7 @@ function client(token) {
       if (!String(token || '').startsWith('EAA')) {
         const me = await get('/me', { fields: 'user_id,username' });
         if (!confere(me.username)) throw new Error(`Este token é do Instagram @${me.username}, não do @${esperado}. Gere o token logado no @${esperado}.`);
-        return { id: String(me.user_id || me.id), username: me.username };
+        return { id: String(me.user_id || me.id), idApp: String(me.id || ''), username: me.username };
       }
       const pages = await get('/me/accounts', { fields: 'name,access_token,instagram_business_account{id,username}', limit: 100 });
       const comIg = (pages.data || []).filter((p) => p.instagram_business_account);
@@ -66,8 +87,27 @@ function client(token) {
     },
 
     async midias(igId, limit = 5) {
-      const r = await get(`/${igId}/media`, { fields: 'id,caption,permalink,timestamp,media_type', limit });
+      const r = await get(`/${igId}/media`, { fields: 'id,caption,permalink,timestamp,media_type,media_url,thumbnail_url', limit });
       return r.data || [];
+    },
+
+    midia: (mediaId) => get(`/${mediaId}`, { fields: 'id,permalink' }),
+
+    // Name and @ of someone who wrote in the Direct.
+    perfil: (id) => get(`/${id}`, { fields: 'name,username' }),
+
+    // Long-lived Instagram Login token: +60 days (only after its first 24 h).
+    renovar: async () => (await axios.get(`${hostFor(token)}/refresh_access_token`, { params: { grant_type: 'ig_refresh_token', access_token: token }, timeout: 20000 })).data,
+
+    // Turns on this account's events for the token's app, keeping the ones already on.
+    async assinarWebhook() {
+      const campos = String(token || '').startsWith('EAA')
+        ? ['feed', 'messages'] // Page subscription; the Instagram fields are chosen in the app panel
+        : ['comments', 'live_comments', 'messages'];
+      const atual = await get('/me/subscribed_apps');
+      const ja = (atual.data || []).flatMap((a) => a.subscribed_fields || []);
+      const todos = [...new Set([...ja, ...campos])].join(',');
+      return (await axios.post(`${base}/me/subscribed_apps`, null, { params: { subscribed_fields: todos, access_token: token }, timeout: 20000 })).data;
     },
 
     // Top-level comments of a post (all pages, newest first, up to `max`).
@@ -88,4 +128,4 @@ function client(token) {
   };
 }
 
-module.exports = { client, erroGraph, hostFor };
+module.exports = { client, erroGraph, codigoErro, tipoErro, hostFor };
