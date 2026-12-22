@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <title>ManyChat Instagram - Crewolada</title>
+  <title>Instagram: respostas automáticas - Crewolada</title>
   <%- include('partials/head') %>
   <style>
     .bt-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 18px; margin: 0 16px 16px; }
     .bt-card h3 { margin: 0 0 4px; font-size: 18px; }
     .bt-card > p.hint { margin: 0 0 14px; color: var(--text-dim); font-size: 14px; }
     .bt-card label { display: block; font-size: 13px; font-weight: 700; margin-top: 12px; }
-    .bt-card input[type="text"], .bt-card input[type="url"], .bt-card textarea, .bt-card select { width: 100%; margin-top: 6px; box-sizing: border-box; }
+    .bt-card input[type="text"], .bt-card input[type="url"], .bt-card input[type="password"], .bt-card textarea, .bt-card select { width: 100%; margin-top: 6px; box-sizing: border-box; }
     .bt-card textarea { min-height: 90px; resize: vertical; font-family: inherit; }
     .bt-switch { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-top: 8px !important; }
     .bt-switch input { width: 20px; height: 20px; margin: 0; }
@@ -49,6 +49,19 @@
     ol.steps { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--text-dim); }
     ol.steps li { margin-bottom: 8px; }
     ol.steps code, .bt-card p code { color: var(--text); }
+    .bt-item details summary, .bt-card details summary { min-height: 24px; }
+    .posts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 8px; max-height: 300px; overflow-y: auto; }
+    .posts-grid button { width: auto; margin: 0; padding: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 3px solid transparent; background: rgba(255, 255, 255, 0.08); color: var(--text); font-size: 11px; font-weight: 600; position: relative; box-shadow: none; }
+    .posts-grid button[aria-pressed="true"] { border-color: var(--accent); }
+    .posts-grid button[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: var(--accent); color: #000; font-weight: 800; }
+    .posts-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .bt-card textarea, .bt-card select { background: #1c1c1c; color: var(--text); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px; padding: 12px 14px; font: inherit; font-weight: 400; }
+    .bt-card p.hint { text-align: left; }
+    .bt-card label.bt-switch, .bt-card .bt-checks label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+    .bt-card label.bt-switch input, .bt-card .bt-checks input { flex: none; margin: 0; }
+    #nova { margin-bottom: 18px; }
+    .bt-card label[hidden] { display: none; }
+    form[data-modo="qualquer"] .so-palavra:not(.tem-dm) { display: none; }
     @media (max-width: 560px) { .bt-grid2 { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -57,8 +70,9 @@
     function fmt(iso) { return iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
     function regraForm(r) {
       r = r || { ativo: true, nome: '', canais: ['comentario', 'story'], modo: 'contem', palavras: [], posts: [], respostasComentario: [], mensagem: '', botoes: [] };
+      var temDm = r.canais.includes('dm');
   %>
-      <form action="/manychat/regras" method="POST">
+      <form action="/manychat/regras" method="POST" class="regra-form" data-modo="<%= r.modo %>">
         <% if (r.id) { %><input type="hidden" name="id" value="<%= r.id %>" /><% } %>
         <label>Nome da automação<input type="text" name="nome" maxlength="80" value="<%= r.nome %>" placeholder="Ex.: Sorteio do Pré Reveillon" required /></label>
         <label class="bt-switch"><input type="checkbox" name="ativo" <%= r.ativo ? 'checked' : '' %> /> Ativa</label>
@@ -68,24 +82,35 @@
             <label><input type="checkbox" name="canal_<%= c %>" <%= r.canais.includes(c) ? 'checked' : '' %> /> <%= canalLabel[c] %></label>
           <% }) %>
         </div>
-        <label>Como comparar (comentários e stories)
+        <label>Quando dispara (comentários e stories)
           <select name="modo">
-            <option value="contem" <%= r.modo === 'contem' ? 'selected' : '' %>>O texto contém a palavra-chave</option>
-            <option value="exata" <%= r.modo === 'exata' ? 'selected' : '' %>>O texto é exatamente a palavra-chave</option>
-            <option value="qualquer" <%= r.modo === 'qualquer' ? 'selected' : '' %>>Qualquer comentário (use com "Só nestes posts")</option>
+            <option value="contem" <%= r.modo === 'contem' ? 'selected' : '' %>>Quando o texto contém uma palavra-chave</option>
+            <option value="exata" <%= r.modo === 'exata' ? 'selected' : '' %>>Quando o texto é só a palavra-chave</option>
+            <option value="qualquer" <%= r.modo === 'qualquer' ? 'selected' : '' %>>Com qualquer comentário (até só emoji)</option>
           </select>
         </label>
-        <label>Palavras-chave <span class="bt-meta">(separadas por vírgula; maiúsculas e acentos não importam. No Direct a mensagem tem de ser exatamente a palavra)</span>
+        <label class="so-palavra<%= temDm ? ' tem-dm' : '' %>">Palavras-chave <span class="bt-meta">(separadas por vírgula; maiúsculas e acentos não importam)</span>
           <input type="text" name="palavras" maxlength="2000" value="<%= r.palavras.join(', ') %>" placeholder="ingresso, eu quero, link" />
         </label>
-        <label>Só nestes posts/reels <span class="bt-meta">(opcional: links do post ou IDs de mídia, um por linha. Vazio = todos os posts)</span>
+        <label class="so-dm" <%= temDm ? '' : 'hidden' %>>No Direct, disparar
+          <select name="modoDm">
+            <option value="exata" <%= r.modoDm !== 'contem' ? 'selected' : '' %>>Só quando a mensagem é exatamente a palavra-chave (o resto vai para o Agente de IA)</option>
+            <option value="contem" <%= r.modoDm === 'contem' ? 'selected' : '' %>>Quando a mensagem contém a palavra-chave</option>
+          </select>
+        </label>
+        <label class="bt-switch"><input type="checkbox" name="umaVez" <%= r.umaVez ? 'checked' : '' %> /> Responder cada pessoa só uma vez (a cada 30 dias)</label>
+        <label>Só nestes posts/reels <span class="bt-meta">(opcional: links dos posts, um por linha. Vazio = todos os posts)</span>
           <textarea name="posts" style="min-height:60px" placeholder="https://www.instagram.com/p/XXXXXXXX/"><%= r.posts.join('\n') %></textarea>
         </label>
-        <label>Resposta pública no comentário <span class="bt-meta">(uma variação por linha; o sistema sorteia uma para não parecer robô)</span>
+        <% if (ig.conectado) { %>
+          <div class="bt-row" style="margin-top:8px"><button type="button" class="secondary escolher-posts">Escolher dos meus posts</button></div>
+          <div class="posts-out" aria-live="polite"></div>
+        <% } %>
+        <label>Resposta pública no comentário <span class="bt-meta">(opcional; uma variação por linha, o sistema sorteia uma para não parecer robô)</span>
           <textarea name="respostasComentario" maxlength="3000" placeholder="Te mandei no Direct! 🔥"><%= r.respostasComentario.join('\n') %></textarea>
         </label>
-        <label>Mensagem no Direct <span class="bt-meta">(até 640 caracteres depois de preencher as variáveis)</span>
-          <textarea name="mensagem" maxlength="1000" required placeholder="Oi {nome}! ..."><%= r.mensagem %></textarea>
+        <label>Mensagem no Direct <span class="bt-meta">(até 640 caracteres depois de preencher as variáveis. Só pode ficar vazia se a automação for apenas de comentários e tiver resposta pública)</span>
+          <textarea name="mensagem" maxlength="1000" placeholder="Oi {nome}! ..."><%= r.mensagem %></textarea>
         </label>
         <label>Botões do Direct <span class="bt-meta">(até <%= maxBotoes %>; texto até 20 caracteres; o link aceita variáveis como {link})</span></label>
         <% for (var i = 0; i < maxBotoes; i++) { var b = r.botoes[i] || {}; %>
@@ -101,24 +126,27 @@
   <div class="page page-wide">
     <header class="hero hero-sm">
       <img class="logo logo-sm" src="/img/logo.jpg" alt="Crewolada" />
-      <h1>ManyChat · Instagram</h1>
+      <h1>Instagram · Respostas automáticas</h1>
       <form action="/admin/logout" method="POST" class="logout-form"><button type="submit" class="link-btn">Sair</button></form>
     </header>
 
     <%- include('partials/admin_nav') %>
 
     <% if (msg === 'salvo') { %><div class="flash">Salvo. Vale a partir do próximo comentário ou mensagem.</div><% } %>
-    <% if (msg === 'regra_incompleta') { %><div class="flash err">Preencha o nome, a mensagem do Direct e pelo menos uma palavra-chave (ou escolha "Qualquer comentário").</div><% } %>
+    <% if (msg === 'regra_incompleta') { %><div class="flash err">A automação não foi salva. Ela precisa de nome, de uma mensagem no Direct (ou de uma resposta pública, se for só de comentários) e de pelo menos uma palavra-chave. A palavra-chave só é dispensada em "Com qualquer comentário" sem Direct marcado.</div><% } %>
     <% if (msg === 'limite') { %><div class="flash err">Limite de automações atingido. Remova alguma antes de criar outra.</div><% } %>
 
     <% if (msg === 'token_vazio') { %><div class="flash err">Cole o token de acesso do Instagram.</div><% } %>
     <% if (msg === 'token_invalido') { %><div class="flash err">O Instagram recusou esse token: <%= erro %></div><% } %>
     <% if (msg === 'conectado') { %><div class="flash">Instagram conectado como @<%= ig.username %>. Os comentários do último post já foram verificados (veja o resultado abaixo).</div><% } %>
+    <% if (msg === 'webhook_ligado') { %><div class="flash">Pedido aceito pela Meta. Para confirmar, comente num post com outra conta: "Último evento recebido" deve mudar logo em seguida.</div><% } %>
+    <% if (msg === 'webhook_erro') { %><div class="flash err">A Meta não ativou o recebimento: <%= erro %></div><% } %>
+    <% if (msg === 'url_invalida') { %><div class="flash err">O endereço do n8n precisa começar com https:// e não pode ser o do próprio site.</div><% } %>
     <% if (msg === 'varrido') { %><div class="flash">Verificação concluída. Veja o resultado abaixo.</div><% } %>
 
     <section class="bt-card">
       <h3>Automação do @festacrewolada</h3>
-      <p class="hint">Quem comentar uma palavra-chave num post, mandar no Direct ou responder um story recebe as informações da festa no Direct, com botões. Datas, local, preço do lote e ingressos restantes vêm do site na hora. No Direct, o que não bater com nenhuma palavra continua indo para o <a href="/bot" style="color:var(--accent)">Agente de IA</a>.</p>
+      <p class="hint">Quem comentar num post (com uma palavra-chave ou qualquer comentário, você escolhe), mandar uma palavra-chave no Direct ou responder um story recebe as informações da festa no Direct, com botões. Datas, local, preço do lote e ingressos restantes vêm do site na hora. No Direct, o que não bater com nenhuma palavra continua indo para o <a href="/admin/bot" style="color:var(--accent)">Agente de IA</a>.</p>
       <form action="/manychat/geral" method="POST">
         <label class="bt-switch"><input type="checkbox" name="ativo" <%= mc.ativo ? 'checked' : '' %> /> Automação ligada</label>
         <label class="bt-switch"><input type="checkbox" name="responderComentario" <%= mc.responderComentario ? 'checked' : '' %> /> Responder também em público no comentário ("Te mandei no Direct!")</label>
@@ -131,13 +159,13 @@
       <% if (ig.conectado) { %>
         <p class="hint">
           <span class="tag on">conectado</span> <%= ig.username ? '@' + ig.username : '' %><%= ig.viaEnv ? ' · token da variável INSTAGRAM_ACCESS_TOKEN' : '' %><br />
-          O site lê os comentários dos 3 últimos posts a cada <%= ig.intervaloMin %> min e responde os que tiverem palavra-chave (Direct com botões + resposta pública). Comentários com mais de 7 dias ficam de fora, porque a Meta só deixa mandar Direct até 7 dias depois do comentário.
+          O site lê os comentários dos 3 últimos posts, e dos posts escolhidos nas automações, a cada <%= ig.intervaloMin %> min e responde os que combinarem com uma automação, até 25 por vez. Comentários com mais de 7 dias ficam de fora, porque a Meta só deixa mandar Direct até 7 dias depois do comentário.
           <% if (ig.ultimaVarredura) { %><br /><span class="bt-meta">Última verificação: <%= fmt(ig.ultimaVarredura) %></span><% } %>
         </p>
         <% if (ig.erro) { %><div class="flash err" style="margin:0 0 12px">Último erro do Instagram: <%= ig.erro %></div><% } %>
         <% if (ig.resumo) { %>
           <p class="bt-meta">Resultado da última verificação manual (<%= fmt(ig.resumo.em) %>):
-            <% if (ig.resumo.ok === false && ig.resumo.erro) { %>erro: <%= ig.resumo.erro %><% } else { %><%= ig.resumo.posts %> post(s), <%= ig.resumo.comentarios %> comentário(s) dos últimos 7 dias, <b><%= ig.resumo.respondidos %> respondido(s)</b><%= ig.resumo.erros && ig.resumo.erros.length ? ', ' + ig.resumo.erros.length + ' com erro' : '' %>.<% } %>
+            <% if (ig.resumo.ok === false && ig.resumo.erro) { %>erro: <%= ig.resumo.erro %><% } else { %><%= ig.resumo.posts %> post(s), <%= ig.resumo.comentarios %> comentário(s) dos últimos 7 dias, <b><%= ig.resumo.respondidos %> respondido(s)</b><%= ig.resumo.erros && ig.resumo.erros.length ? ', ' + ig.resumo.erros.length + ' com erro' : '' %><%= ig.resumo.pendentes ? '. O restante sai nas próximas verificações' : '' %>.<% } %>
           </p>
           <% (ig.resumo.erros || []).forEach(function (e) { %><p class="bt-meta" style="color:#fca5a5"><%= e %></p><% }) %>
         <% } %>
@@ -152,7 +180,7 @@
           <form action="/manychat/instagram/desconectar" method="POST" class="bt-row" onsubmit="return confirm('Desconectar o Instagram?')"><button type="submit" class="secondary">Desconectar</button></form>
         <% } %>
       <% } else { %>
-        <p class="hint">Cole o token de acesso do @festacrewolada, que pode ser o mesmo da credencial do Instagram usada no n8n. Assim que conectar, o site responde os comentários com palavra-chave do último post e passa a verificar os novos a cada <%= ig.intervaloMin %> min.</p>
+        <p class="hint">Cole o token de acesso do @festacrewolada, que pode ser o mesmo da credencial do Instagram usada no n8n. Assim que conectar, o site responde os comentários do último post que combinarem com uma automação e passa a verificar os novos a cada <%= ig.intervaloMin %> min.</p>
         <form action="/manychat/instagram/conectar" method="POST">
           <label>Token de acesso <span class="bt-meta">(começa com IGAA… ou EAA…. Precisa das permissões de comentários e mensagens. Fica só no servidor e não aparece de novo nesta página)</span>
             <input type="password" name="token" autocomplete="off" required />
@@ -180,7 +208,15 @@
 
     <section class="bt-card" id="regras">
       <h3>Automações (<%= mc.regras.length %>)</h3>
-      <p class="hint">A primeira automação que combinar é a usada, de cima para baixo. Automações de um post específico têm prioridade sobre as gerais.</p>
+      <p class="hint">A primeira automação que combinar é a usada, de cima para baixo. Automações de um post específico têm prioridade sobre as gerais, e palavra-chave tem prioridade sobre "qualquer comentário".</p>
+      <div class="bt-row" style="margin:0 0 14px">
+        <button type="button" data-nova="palavra">+ Por palavra-chave</button>
+        <button type="button" class="secondary" data-nova="qualquer">+ Qualquer comentário</button>
+      </div>
+      <details id="nova">
+        <summary>Nova automação</summary>
+        <% regraForm(null) %>
+      </details>
       <% mc.regras.forEach(function (r, idx) { %>
         <div class="bt-item <%= r.ativo ? '' : 'off' %>" id="r-<%= r.id %>">
           <h4>
@@ -188,6 +224,7 @@
             <span class="tag <%= r.ativo ? 'on' : '' %>"><%= r.ativo ? 'ativa' : 'pausada' %></span>
             <% r.canais.forEach(function (c) { %><span class="tag"><%= canalLabel[c] %></span><% }) %>
             <% if (r.posts.length) { %><span class="tag"><%= r.posts.length %> post(s)</span><% } %>
+            <% if (r.umaVez) { %><span class="tag">1x por pessoa</span><% } %>
           </h4>
           <div class="kws">
             <% if (r.modo === 'qualquer') { %><span class="tag kw">qualquer comentário</span><% } %>
@@ -207,10 +244,6 @@
           </div>
         </div>
       <% }) %>
-      <details style="margin-top:12px">
-        <summary>+ Nova automação</summary>
-        <% regraForm(null) %>
-      </details>
       <form action="/manychat/restaurar-padrao" method="POST" class="bt-row"><button type="submit" class="secondary">Recolocar automações padrão que faltam</button></form>
     </section>
 
@@ -222,9 +255,36 @@
       </table>
     </section>
 
+    <section class="bt-card" id="webhook">
+      <h3>Resposta na hora, Direct e stories</h3>
+      <p class="hint">Sem este passo, os comentários são respondidos em até <%= ig.intervaloMin %> min e as palavras-chave no Direct e nos stories dependem do n8n. Com ele, a Meta avisa o site na hora e tudo é respondido por aqui.
+        <br /><span class="tag <%= webhook.ultimoEventoEm ? 'on' : '' %>"><%= webhook.ultimoEventoEm ? 'recebendo' : 'ainda não recebeu nada' %></span>
+        <% if (webhook.ultimoEventoEm) { %><span class="bt-meta">Último evento recebido: <%= fmt(webhook.ultimoEventoEm) %></span><% } %>
+      </p>
+      <% if (webhook.erro) { %><div class="flash err" style="margin:0 0 12px"><%= webhook.erro %></div><% } %>
+      <% if (webhook.erroEncaminhar) { %><div class="flash err" style="margin:0 0 12px">O último repasse ao n8n falhou: <%= webhook.erroEncaminhar %></div><% } %>
+      <form action="/admin/instagram/webhook" method="POST">
+        <label>1. Chave secreta do app do Instagram <span class="bt-meta">(<%= webhook.temSegredo ? 'já salva; preencha só para trocar' : 'no painel da Meta, na configuração da API do Instagram do app' %>)</span>
+          <input type="password" name="appSecret" autocomplete="off" maxlength="200" placeholder="<%= webhook.temSegredo ? '••••••••' : '' %>" />
+        </label>
+        <label>2. Endereço atual do n8n <span class="bt-meta">(o webhook que recebe o Direct hoje. O que nenhuma automação responder é repassado para ele, e assim o Agente de IA continua funcionando)</span>
+          <input type="url" name="encaminharUrl" maxlength="500" value="<%= webhook.encaminharUrl %>" placeholder="https://..." />
+        </label>
+        <div class="bt-row"><button type="submit">Salvar</button></div>
+      </form>
+      <label>3. No app da Meta, em Webhooks, troque para estes dados e assine <code>comments</code>, <code>live_comments</code> e <code>messages</code></label>
+      <div class="bt-pre">URL de callback: <%= webhook.url %>
+Token de verificação: <%= webhook.verifyToken %></div>
+      <label>4. Ligue o recebimento para a conta conectada</label>
+      <form action="/admin/instagram/webhook/assinar" method="POST" class="bt-row" style="margin-top:8px"><button type="submit" <%= ig.conectado && webhook.temSegredo ? '' : 'disabled' %>><%= webhook.ligadoEm ? 'Ligar de novo' : 'Ligar recebimento' %></button><% if (!ig.conectado || !webhook.temSegredo) { %><span class="bt-meta">Antes, conecte o Instagram e salve a chave secreta.</span><% } %></form>
+      <p class="bt-meta">Exigências da Meta para avisar comentários: app em modo "Ativo" (Live), acesso avançado à permissão de comentários e conta pública. Se o app ainda não tiver isso, a verificação a cada <%= ig.intervaloMin %> min continua respondendo os comentários.</p>
+      <% if (!webhook.encaminharUrl) { %><p class="bt-meta" style="color:#fcd34d">Se o Direct é atendido hoje pelo Agente de IA no n8n, preencha o passo 2 antes do passo 3. Sem isso o agente deixa de receber as mensagens.</p><% } %>
+    </section>
+
     <section class="bt-card" id="n8n">
-      <h3>Direct e stories pelo n8n (opcional)</h3>
-      <p class="hint">Os comentários já funcionam pela conexão acima. Para as palavras-chave no Direct e nas respostas a story, o workflow do n8n que recebe o Direct pergunta ao site o que responder, na mesma estrutura do Método Seta.</p>
+      <h3>Alternativa: continuar recebendo pelo n8n</h3>
+      <p class="hint">Só para quem não usar o recebimento direto acima. O workflow do n8n que recebe o Direct pergunta ao site o que responder.</p>
+      <details><summary>Ver como configurar</summary>
       <ol class="steps">
         <li>No app da Meta do @festacrewolada, assine os campos <code>comments</code>, <code>messages</code> e <code>live_comments</code> (se quiser lives) do webhook do Instagram, apontando para o workflow do n8n que já recebe o Direct.</li>
         <li>No n8n, para cada evento, chame <code>POST <%= endpoint %></code> com o header <code>x-callback-secret</code> <%= secretConfigurado ? '(o mesmo N8N_CALLBACK_SECRET das outras integrações)' : '(defina N8N_CALLBACK_SECRET no servidor)' %> e o corpo:
@@ -238,7 +298,7 @@
   "media_id": "{{ media.id (só comentário) }}"
 }</div>
         </li>
-        <li>Se a resposta tiver <code>match: true</code>, envie para <code>https://graph.instagram.com/v21.0</code> com o token do @festacrewolada:
+        <li>Se a resposta tiver <code>match: true</code>, envie para <code>https://graph.instagram.com/v25.0</code> com o token do @festacrewolada:
           <div class="bt-pre">POST {{ graph.responderComentario.path }}  body: {{ graph.responderComentario.body }}   (se não for null)
 POST {{ graph.enviarDm.path }}             body: {{ graph.enviarDm.body }}</div>
           O corpo do Direct já vem pronto (texto + botões). No comentário ele usa a resposta privada da Meta (1 por comentário, até 7 dias depois).
@@ -246,6 +306,7 @@ POST {{ graph.enviarDm.path }}             body: {{ graph.enviarDm.body }}</div>
         <li>Se vier <code>match: false</code> e for Direct, siga para o Agente de IA como hoje. Ignore mensagens com <code>is_echo</code> (enviadas pela própria conta).</li>
       </ol>
       <p class="bt-meta">O site já ignora a própria conta (@<%= process.env.INSTAGRAM_USERNAME || 'festacrewolada' %>), não responde duas vezes o mesmo comentário e espera 10 minutos antes de repetir a mesma automação para a mesma pessoa.</p>
+      </details>
     </section>
 
     <section class="bt-card" id="log">
@@ -259,7 +320,7 @@ POST {{ graph.enviarDm.path }}             body: {{ graph.enviarDm.body }}</div>
               <td class="bt-meta" style="white-space:nowrap"><%= fmt(l.em) %></td>
               <td><%= canalLabel[l.canal] || l.canal %><br /><span class="bt-meta"><%= l.usuario ? '@' + l.usuario : '' %></span></td>
               <td><%= l.texto %></td>
-              <td><%= l.regra ? l.regra : '—' %><% if (l.erro) { %><br /><span class="bt-meta" style="color:#fca5a5">não enviado: <%= l.erro %></span><% } else if (l.dm) { %><br /><span class="bt-meta" style="color:#86efac">✓ Direct<%= l.comentario ? ' + resposta' : '' %></span><% } %></td>
+              <td><%= l.regra ? l.regra : '—' %><% if (l.erro) { %><br /><span class="bt-meta" style="color:#fca5a5"><%= l.dm ? 'Direct enviado, resposta pública não' : 'não enviado' %>: <%= l.erro %></span><% } else if (l.dm || l.comentario) { %><br /><span class="bt-meta" style="color:#86efac">✓ <%= [l.dm && 'Direct', l.comentario && 'resposta pública'].filter(Boolean).join(' + ') %></span><% } %></td>
             </tr>
           <% }) %>
         </table>
@@ -269,6 +330,80 @@ POST {{ graph.enviarDm.path }}             body: {{ graph.enviarDm.body }}</div>
   </div>
 
   <script>
+    // Rule forms: only show the fields the chosen trigger uses.
+    (function () {
+      document.querySelectorAll('.regra-form').forEach(function (f) {
+        function ajustar() {
+          var dm = f.elements.canal_dm.checked;
+          f.dataset.modo = f.elements.modo.value;
+          f.querySelector('.so-dm').hidden = !dm;
+          f.querySelector('.so-palavra').classList.toggle('tem-dm', dm);
+        }
+        f.addEventListener('change', ajustar);
+        f.ajustar = ajustar;
+        ajustar();
+      });
+
+      document.querySelectorAll('[data-nova]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var box = document.getElementById('nova');
+          var f = box.querySelector('form');
+          var qualquer = b.dataset.nova === 'qualquer';
+          box.open = true;
+          f.elements.modo.value = qualquer ? 'qualquer' : 'contem';
+          f.elements.umaVez.checked = qualquer;
+          f.elements.canal_story.checked = !qualquer;
+          if (qualquer) f.elements.canal_dm.checked = false;
+          f.ajustar();
+          f.elements.nome.focus();
+        });
+      });
+
+      var posts = null; // loaded once, shared by all forms
+      document.querySelectorAll('.escolher-posts').forEach(function (b) {
+        b.addEventListener('click', async function () {
+          var f = b.form;
+          var out = f.querySelector('.posts-out');
+          if (out.firstChild) { out.textContent = ''; return; }
+          out.textContent = 'Carregando...';
+          try {
+            if (!posts) {
+              var r = await fetch('/admin/instagram/posts');
+              var d = await r.json();
+              if (!r.ok) throw new Error(d.error);
+              posts = d.posts;
+            }
+          } catch (err) { out.textContent = 'Não foi possível carregar os posts: ' + err.message; return; }
+          out.textContent = posts.length ? '' : 'Nenhum post encontrado.';
+          var area = f.elements.posts;
+          var linhas = function () { return area.value.split(/[\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean); };
+          var grid = document.createElement('div');
+          grid.className = 'posts-grid';
+          posts.forEach(function (p) {
+            var x = document.createElement('button');
+            x.type = 'button';
+            x.title = p.legenda || 'Post sem legenda';
+            x.setAttribute('aria-label', x.title);
+            x.setAttribute('aria-pressed', String(linhas().includes(p.link)));
+            if (p.imagem) {
+              var img = document.createElement('img');
+              img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.src = p.imagem;
+              img.onerror = function () { img.replaceWith(document.createTextNode(p.legenda.slice(0, 30) || 'Post')); };
+              x.appendChild(img);
+            } else x.textContent = p.legenda.slice(0, 30) || 'Post';
+            x.addEventListener('click', function () {
+              var l = linhas();
+              var on = !l.includes(p.link);
+              area.value = (on ? l.concat(p.link) : l.filter(function (s) { return s !== p.link; })).join('\n');
+              x.setAttribute('aria-pressed', String(on));
+            });
+            grid.appendChild(x);
+          });
+          if (posts.length) out.appendChild(grid);
+        });
+      });
+    })();
+
     (function () {
       var form = document.getElementById('test-form');
       var out = document.getElementById('test-out');

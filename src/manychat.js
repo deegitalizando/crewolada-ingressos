@@ -1,11 +1,15 @@
 const crypto = require('crypto');
+const axios = require('axios');
 const store = require('./store');
 const { currentEvent, salesHeldBack, salesOpensAt, showLeft } = require('./event');
 const instagram = require('./instagram');
 
-// "ManyChat" of the @festacrewolada Instagram (crewolada.com/manychat), built on
-// the same structure as the Metodo Seta automation (@consorcioparaleigos): the
-// site keeps the rules and the n8n workflow talks to the Instagram Graph API.
+// "ManyChat" of the @festacrewolada Instagram (Comunicação > Instagram,
+// /admin/instagram; /manychat still redirects there). Events get here in 3 ways:
+//   1. Meta webhook straight to POST /api/webhooks/instagram: comments, Direct and
+//      stories answered on the spot; what no rule answers is forwarded to n8n (AI agent)
+//   2. polling: the site reads the comments of the latest posts every 2 min
+//   3. n8n asks the site what to answer:
 //
 //   Instagram (comment / Direct / story reply)
 //     -> n8n "Crewolada - ManyChat Instagram" (Meta webhook)
@@ -16,12 +20,16 @@ const instagram = require('./instagram');
 //
 // Keywords are matched without accents/case. In comments and story replies a rule
 // fires when the text CONTAINS a keyword (or on any comment, mode "qualquer"); in the
-// Direct only when the whole message IS the keyword ("INGRESSO"), so normal
-// conversations keep going to the AI agent.
+// Direct, by default, only when the whole message IS the keyword ("INGRESSO"), so normal
+// conversations keep going to the AI agent (modoDm "contem" changes that per rule).
 
 const MAX_REGRAS = 60;
 const MAX_LOG = 300;
-const MAX_VISTOS = 2000;
+const MAX_VISTOS = 10000;
+const VISTO_MS = 8 * 24 * 3600 * 1000; // comments older than 7 days are never answered
+const UMA_VEZ_MS = 30 * 24 * 3600 * 1000; // rule option "once per person"
+const MAX_ENVIOS_VARREDURA = 25; // the rest waits for the next check (2 min)
+const MAX_TENTATIVAS = 3;
 const COOLDOWN_MS = 10 * 60 * 1000; // same person + same rule in the Direct/story
 const MAX_BOTOES = 3; // Instagram button template limit
 
@@ -97,6 +105,8 @@ function novaRegra(r) {
     nome: '',
     canais: ['comentario'],
     modo: 'contem',
+    modoDm: 'exata',
+    umaVez: false,
     palavras: [],
     posts: [],
     respostasComentario: [],
@@ -118,7 +128,10 @@ function getMC(db) {
     regras: Array.isArray(m.regras) ? m.regras : REGRAS_PADRAO.map(novaRegra),
     log: Array.isArray(m.log) ? m.log : [],
     vistos: m.vistos && typeof m.vistos === 'object' ? m.vistos : {},
-    // Instagram connection: { token?, id, username, tokenEnvio?, verificarAuto, ultimaVarredura, erro }
+    tentativas: m.tentativas && typeof m.tentativas === 'object' ? m.tentativas : {},
+    // Meta webhook: { verifyToken, appSecret?, encaminharUrl, ligadoEm, ultimoEventoEm, erro, erroEncaminhar }
+    webhook: m.webhook && typeof m.webhook === 'object' ? m.webhook : {},
+    // Instagram connection: { token?, tokenEm, id, idApp?, username, tokenEnvio?, verificarAuto, ultimaVarredura, erro }
     ig: m.ig && typeof m.ig === 'object' ? m.ig : {},
   };
 }
@@ -181,21 +194,23 @@ function postConfere(regra, msg) {
 
 function palavraConfere(regra, canal, texto) {
   const t = norm(texto);
-  if (canal === 'dm') return regra.palavras.some((p) => norm(p) && t === norm(p));
-  if (regra.modo === 'qualquer') return true;
+  const modo = canal === 'dm' ? (regra.modoDm || 'exata') : regra.modo;
+  if (modo === 'qualquer') return true;
   if (!t) return false;
   const padded = ` ${t} `;
   return regra.palavras.some((p) => {
     const k = norm(p);
     if (!k) return false;
-    return regra.modo === 'exata' ? t === k : padded.includes(` ${k} `);
+    return modo === 'exata' ? t === k : padded.includes(` ${k} `);
   });
 }
 
-// Rules tied to specific posts win over the general ones; otherwise the panel order.
+// Rules tied to specific posts win over the general ones, and a keyword wins over
+// "any comment" (which only catches what is left); otherwise the panel order.
 function encontrarRegra(regras, canal, msg) {
   const ativas = regras.filter((r) => r.ativo && r.canais.includes(canal));
-  const ordenadas = [...ativas.filter((r) => r.posts.length), ...ativas.filter((r) => !r.posts.length)];
+  const peso = (r) => (r.posts.length ? 0 : 2) + (canal !== 'dm' && r.modo === 'qualquer' ? 1 : 0);
+  const ordenadas = [...ativas].sort((a, z) => peso(a) - peso(z)); // stable sort
   return ordenadas.find((r) => postConfere(r, msg) && palavraConfere(r, canal, msg.texto)) || null;
 }
 
@@ -250,7 +265,9 @@ function processar(canal, msg, deps, { reavaliar = false } = {}) {
     const mc = getMC(db);
     const agora = Date.now();
     const registrar = (extra) => {
-      mc.log.unshift({ em: new Date(agora).toISOString(), canal, usuario: msg.usuario, texto: msg.texto.slice(0, 200), ...extra });
+      // A retried comment replaces its previous line.
+      if (msg.comment_id) mc.log = mc.log.filter((l) => l.cid !== msg.comment_id);
+      mc.log.unshift({ em: new Date(agora).toISOString(), canal, usuario: msg.usuario, texto: msg.texto.slice(0, 200), ...(msg.comment_id ? { cid: msg.comment_id } : {}), ...extra });
       mc.log.length = Math.min(mc.log.length, MAX_LOG);
     };
     const fim = (r) => { db.manychat = mc; return r; };
@@ -274,7 +291,17 @@ function processar(canal, msg, deps, { reavaliar = false } = {}) {
     if (!chaveComentario && visto && agora - visto < COOLDOWN_MS) {
       return { ativo: true, match: false, motivo: 'repetido', regra: { id: regra.id, nome: regra.nome } };
     }
+    // "Once per person": the same person commenting again gets nothing new.
+    const chavePessoa = regra.umaVez && (msg.usuario || msg.sender_id) ? `p:${String(msg.usuario || msg.sender_id).toLowerCase()}:${regra.id}` : null;
+    if (chavePessoa && agora - (mc.vistos[chavePessoa] || 0) < UMA_VEZ_MS) {
+      if (chaveComentario) mc.vistos[chaveComentario] = agora;
+      return fim({ ativo: true, match: false, motivo: 'uma_vez', regra: { id: regra.id, nome: regra.nome } });
+    }
     mc.vistos[chave] = agora;
+    if (chavePessoa) mc.vistos[chavePessoa] = agora;
+    for (const k of Object.keys(mc.vistos)) {
+      if (agora - Math.abs(mc.vistos[k]) > (k.startsWith('p:') ? UMA_VEZ_MS : VISTO_MS)) delete mc.vistos[k];
+    }
     const chaves = Object.keys(mc.vistos);
     if (chaves.length > MAX_VISTOS) chaves.sort((a, z) => Math.abs(mc.vistos[a]) - Math.abs(mc.vistos[z])).slice(0, chaves.length - MAX_VISTOS).forEach((k) => delete mc.vistos[k]);
 
@@ -285,14 +312,74 @@ function processar(canal, msg, deps, { reavaliar = false } = {}) {
   });
 }
 
-// Adds the result of the Graph API calls to the newest log line of that comment.
-function anotarLog(commentUser, texto, nota) {
+// Adds the result of the Graph API calls to the newest log line of that comment/message.
+function anotarLog(msg, nota) {
   return store.withDb((db) => {
     const mc = getMC(db);
-    const l = mc.log.find((x) => x.usuario === commentUser && x.texto === texto.slice(0, 200));
+    const l = mc.log.find((x) => (msg.comment_id ? x.cid === msg.comment_id : x.usuario === msg.usuario && x.texto === msg.texto.slice(0, 200)));
     if (l) Object.assign(l, nota);
     db.manychat = mc;
   });
+}
+
+// The answer to a comment never left (rate limit, Meta down, missing permission):
+// gives it back so the next check tries again. Up to MAX_TENTATIVAS, except with
+// an expired token, which waits until the account is reconnected.
+function devolverComentario(msg, regraId, contar) {
+  return store.withDb((db) => {
+    const mc = getMC(db);
+    const k = 'c:' + msg.comment_id;
+    const n = (mc.tentativas[k] || 0) + (contar ? 1 : 0);
+    if (n >= MAX_TENTATIVAS) { delete mc.tentativas[k]; db.manychat = mc; return; }
+    if (n) mc.tentativas[k] = n;
+    const restantes = Object.keys(mc.tentativas);
+    if (restantes.length > 500) delete mc.tentativas[restantes[0]];
+    delete mc.vistos[k];
+    delete mc.vistos[`p:${String(msg.usuario || msg.sender_id).toLowerCase()}:${regraId}`];
+    const regra = mc.regras.find((r) => r.id === regraId);
+    if (regra && regra.disparos > 0) regra.disparos--;
+    db.manychat = mc;
+  });
+}
+
+// Sends what processar() decided: Direct first, then the public "te mandei no Direct"
+// (never promised in public when the Direct failed).
+async function despachar(envio, r, msg) {
+  const nota = {};
+  let erro = null;
+  let tipoErro = null;
+  try {
+    if (r.graph.enviarDm) {
+      const { body } = r.graph.enviarDm;
+      try {
+        await envio.enviarMensagem(body);
+      } catch (err) {
+        // Buttons refused (code 100, invalid parameter): same message with the links in the text.
+        if (!(r.dm.botoes.length && instagram.codigoErro(err) === 100)) throw err;
+        const texto = [r.dm.texto, ...r.dm.botoes.map((b) => `${b.titulo}: ${b.url}`)].join('\n\n').slice(0, 1000);
+        await envio.enviarMensagem({ recipient: body.recipient, message: { text: texto } });
+      }
+      nota.dm = 'enviado';
+    }
+  } catch (err) {
+    erro = instagram.erroGraph(err);
+    tipoErro = instagram.tipoErro(err);
+    if (msg.comment_id && tipoErro !== 'definitivo') await devolverComentario(msg, r.regra.id, tipoErro === 'temporario');
+  }
+  if (!erro && r.graph.responderComentario && !msg.live) {
+    try {
+      await envio.responderComentario(msg.comment_id, r.graph.responderComentario.body.message);
+      nota.comentario = 'respondido';
+    } catch (err) {
+      erro = instagram.erroGraph(err);
+      tipoErro = instagram.tipoErro(err);
+      // Only a public reply in this rule: nothing reached the person yet.
+      if (!nota.dm && tipoErro !== 'definitivo') await devolverComentario(msg, r.regra.id, tipoErro === 'temporario');
+    }
+  }
+  if (erro) nota.erro = erro;
+  await anotarLog(msg, nota);
+  return { ok: !erro, erro, tipoErro };
 }
 
 // ---------------------------------------------------------------- Instagram (direct mode)
@@ -304,9 +391,46 @@ const PRIVATE_REPLY_MS = 7 * 24 * 3600 * 1000; // Meta: private replies up to 7 
 const tokenAtual = (mc) => process.env.INSTAGRAM_ACCESS_TOKEN || (mc.ig && mc.ig.token) || '';
 let varrendo = false;
 
-async function conectar(token) {
-  const conta = await instagram.client(token).conta();
-  return conta;
+const conectar = (token) => instagram.client(token).conta();
+
+const contaEsperada = () => String(process.env.INSTAGRAM_USERNAME || 'festacrewolada').replace(/^@/, '').toLowerCase();
+
+// Connected account + clients to read and to send. Throws when it is not the festa's.
+async function abrirConexao() {
+  const mc = getMC(store.load());
+  const token = tokenAtual(mc);
+  if (!token) throw new Error('Instagram não conectado.');
+  let ig = mc.ig || {};
+  // A connection saved for another account (e.g. a token that also manages other
+  // Instagrams) is never used: it is dropped and the token must be generated again.
+  const esperado = contaEsperada();
+  if (ig.username && String(ig.username).toLowerCase() !== esperado) {
+    const erro = `Conectado ao @${ig.username}, que não é o @${esperado}. Gere um token com acesso ao @${esperado} e conecte de novo.`;
+    await store.withDb((db) => { const m = getMC(db); m.ig = { erro }; db.manychat = m; });
+    throw new Error(erro);
+  }
+  if (!ig.id) {
+    const conta = await conectar(token);
+    ig = { ...ig, ...conta };
+    await store.withDb((db) => { const m = getMC(db); m.ig = { ...(m.ig || {}), ...conta }; db.manychat = m; });
+  }
+  return { ig, leitura: instagram.client(token), envio: instagram.client(ig.tokenEnvio || token) };
+}
+
+// Rules point to posts by link, but webhooks only bring the media id: looks the link up.
+const permalinks = new Map();
+async function completarPermalink(msg) {
+  if (!msg.media_id || msg.permalink) return msg;
+  const precisa = getMC(store.load()).regras.some((r) => r.ativo && r.posts.some(shortcode));
+  if (!precisa) return msg;
+  if (!permalinks.has(msg.media_id)) {
+    try {
+      const { leitura } = await abrirConexao();
+      if (permalinks.size > 500) permalinks.clear();
+      permalinks.set(msg.media_id, (await leitura.midia(msg.media_id)).permalink || '');
+    } catch (err) { return msg; }
+  }
+  return { ...msg, permalink: permalinks.get(msg.media_id) };
 }
 
 async function varrer(deps, { posts = 3, reavaliar = false } = {}) {
@@ -315,58 +439,42 @@ async function varrer(deps, { posts = 3, reavaliar = false } = {}) {
   const resumo = { ok: true, posts: 0, comentarios: 0, respondidos: 0, erros: [] };
   try {
     const mc = getMC(store.load());
-    const token = tokenAtual(mc);
-    if (!token) return { ok: false, erro: 'Instagram não conectado.' };
+    if (!tokenAtual(mc)) return { ok: false, erro: 'Instagram não conectado.' };
     if (!mc.ativo) return { ok: false, erro: 'Automação desligada.' };
-    let ig = mc.ig || {};
-    // A connection saved for another account (e.g. a token that also manages other
-    // Instagrams) is never used: it is dropped and the token must be generated again.
-    const esperado = String(process.env.INSTAGRAM_USERNAME || 'festacrewolada').replace(/^@/, '').toLowerCase();
-    if (ig.username && String(ig.username).toLowerCase() !== esperado) {
-      const erro = `Conectado ao @${ig.username}, que não é o @${esperado}. Gere um token com acesso ao @${esperado} e conecte de novo.`;
-      await store.withDb((db) => { const m = getMC(db); m.ig = { erro }; db.manychat = m; });
-      return { ok: false, erro };
-    }
-    if (!ig.id) {
-      const conta = await conectar(token);
-      ig = { ...ig, ...conta };
-      await store.withDb((db) => { const m = getMC(db); m.ig = { ...(m.ig || {}), ...conta }; db.manychat = m; });
-    }
-    const leitura = instagram.client(token);
-    const envio = instagram.client(ig.tokenEnvio || token);
+    const { ig, leitura, envio } = await abrirConexao();
     const proprio = String(ig.username || '').toLowerCase();
-    const midias = await leitura.midias(ig.id, posts);
-    for (const m of midias) {
+    // The latest posts plus the older ones some active rule points to.
+    const midias = await leitura.midias(ig.id, 50);
+    const comRegra = mc.regras.filter((r) => r.ativo && r.posts.length && r.canais.includes('comentario'));
+    const alvos = midias.filter((m, i) => i < posts || comRegra.some((r) => postConfere(r, { media_id: m.id, permalink: m.permalink })));
+    let envios = 0;
+    varredura: for (const m of alvos) {
       resumo.posts++;
       const comentarios = await leitura.comentarios(m.id);
+      const vistos = getMC(store.load()).vistos;
       for (const c of comentarios.reverse()) { // oldest first
         const usuario = (c.from && c.from.username) || c.username || '';
         if (!usuario || usuario.toLowerCase() === proprio) continue;
         if (Date.now() - Date.parse(c.timestamp) > PRIVATE_REPLY_MS) continue;
         resumo.comentarios++;
+        const antes = vistos['c:' + c.id];
+        if (antes > 0 || (antes < 0 && !reavaliar)) continue;
         // Already answered by hand (or by another tool): mark and skip.
         const jaRespondido = ((c.replies && c.replies.data) || []).some((r) => String(r.username || '').toLowerCase() === proprio);
         if (jaRespondido) {
-          await store.withDb((db) => { const mm = getMC(db); if (!(mm.vistos['c:' + c.id] > 0)) mm.vistos['c:' + c.id] = Date.now(); db.manychat = mm; });
+          await store.withDb((db) => { const mm = getMC(db); mm.vistos['c:' + c.id] = Date.now(); db.manychat = mm; });
           continue;
         }
+        if (envios >= MAX_ENVIOS_VARREDURA) { resumo.pendentes = true; break varredura; }
         const msg = { texto: clean(c.text, 1000), usuario, nome: '', sender_id: (c.from && c.from.id) || '', comment_id: c.id, media_id: m.id, permalink: m.permalink || '' };
         const r = await processar('comentario', msg, deps, { reavaliar });
         if (!r.match) continue;
-        const nota = {};
-        try {
-          if (r.graph.enviarDm) await envio.enviarMensagem(r.graph.enviarDm.body);
-          nota.dm = 'enviado';
-          if (r.graph.responderComentario) {
-            await envio.responderComentario(c.id, r.graph.responderComentario.body.message);
-            nota.comentario = 'respondido';
-          }
-          resumo.respondidos++;
-        } catch (err) {
-          nota.erro = instagram.erroGraph(err);
-          resumo.erros.push(`@${usuario}: ${nota.erro}`);
-        }
-        await anotarLog(usuario, msg.texto, nota);
+        envios++;
+        const d = await despachar(envio, r, msg);
+        if (d.ok) resumo.respondidos++;
+        else resumo.erros.push(`@${usuario}: ${d.erro}`);
+        // Rate limit, Meta down or missing permission: insisting now only makes it worse.
+        if (d.tipoErro && d.tipoErro !== 'definitivo') break varredura;
       }
     }
     await store.withDb((db) => {
@@ -382,6 +490,145 @@ async function varrer(deps, { posts = 3, reavaliar = false } = {}) {
   } finally {
     varrendo = false;
   }
+}
+
+// ---------------------------------------------------------------- Meta webhook
+// POST /api/webhooks/instagram. The app has a single callback URL, so whatever the
+// rules do not answer goes on to n8n (the AI agent), as if Meta had called it.
+
+const segredoApp = (mc) => mc.webhook.appSecret || process.env.INSTAGRAM_APP_SECRET || '';
+
+function assinaturaConfere(segredo, corpo, header) {
+  if (!segredo || !corpo) return false;
+  const esperado = Buffer.from('sha256=' + crypto.createHmac('sha256', segredo).update(corpo).digest('hex'));
+  const recebido = Buffer.from(String(header || ''));
+  return esperado.length === recebido.length && crypto.timingSafeEqual(esperado, recebido);
+}
+
+const anotarWebhook = (dados) => store.withDb((db) => { const mc = getMC(db); mc.webhook = { ...mc.webhook, ...dados }; db.manychat = mc; });
+
+// Returns true when the comment is settled here (answered, or answered before).
+async function tratarComentario(valor, live, conexao, deps) {
+  const de = valor.from || {};
+  // Replies inside a thread ("obrigada!") are conversation, not a new request.
+  if (valor.parent_id) return false;
+  const msg = await completarPermalink({
+    texto: clean(valor.text, 1000),
+    usuario: clean(de.username, 60),
+    nome: '',
+    sender_id: String(de.id || ''),
+    comment_id: String(valor.comment_id || valor.id || ''),
+    media_id: String((valor.media && valor.media.id) || ''),
+    live,
+  });
+  if (!msg.comment_id || msg.sender_id === String(conexao.ig.id)) return false;
+  const r = await processar('comentario', msg, deps);
+  if (r.match) await despachar(conexao.envio, r, msg);
+  return r.match || r.motivo === 'uma_vez';
+}
+
+async function tratarMensagem(ev, conexao, deps) {
+  const m = ev.message;
+  if (!m || m.is_echo || m.is_self || m.is_deleted || !ev.sender || !ev.sender.id) return false;
+  const canal = m.reply_to && m.reply_to.story ? 'story' : 'dm';
+  const msg = { texto: clean(m.text, 1000), usuario: '', nome: '', sender_id: String(ev.sender.id) };
+  const mc = getMC(store.load());
+  if (!mc.ativo || !encontrarRegra(mc.regras, canal, msg)) return false;
+  // Meta may deliver the same message twice.
+  if (m.mid) {
+    const nova = await store.withDb((db) => {
+      const mm = getMC(db);
+      const k = 'm:' + crypto.createHash('sha1').update(m.mid).digest('hex').slice(0, 20);
+      if (mm.vistos[k]) return false;
+      mm.vistos[k] = Date.now();
+      db.manychat = mm;
+      return true;
+    });
+    if (!nova) return true;
+  }
+  const perfil = await conexao.envio.perfil(msg.sender_id).catch(() => ({}));
+  msg.nome = clean(perfil.name, 80);
+  msg.usuario = clean(perfil.username, 60);
+  const r = await processar(canal, msg, deps);
+  if (r.match) await despachar(conexao.envio, r, msg);
+  return r.match;
+}
+
+async function receberWebhook(payload, corpo, assinatura, deps) {
+  const mc = getMC(store.load());
+  let conexao = null;
+  let erro = null;
+  if (mc.ativo) {
+    try { conexao = await abrirConexao(); } catch (err) { erro = instagram.erroGraph(err); }
+  }
+  let tratados = 0;
+  const resto = [];
+  for (const entry of Array.isArray(payload.entry) ? payload.entry : []) {
+    // The same Meta app may serve other Instagram accounts: never answer theirs.
+    const nossa = conexao && [conexao.ig.id, conexao.ig.idApp].filter(Boolean).map(String).includes(String(entry.id));
+    if (conexao && !nossa) erro = `Chegou um evento de outra conta do Instagram (ID ${clean(entry.id, 40)}); ele não foi respondido.`;
+    const tentar = async (fn) => {
+      if (!nossa) return false;
+      try { return await fn(); } catch (err) { erro = instagram.erroGraph(err); console.error('[instagram] webhook:', erro); return false; }
+    };
+    const ehComentario = (campo) => campo === 'comments' || campo === 'live_comments';
+    const sobra = { ...entry };
+    let tinha = false;
+    let sobrou = false;
+    // Instagram Login brings field/value right on the entry; Facebook Login, inside changes[].
+    if (entry.field) {
+      tinha = true;
+      if (ehComentario(entry.field) && await tentar(() => tratarComentario(entry.value || {}, entry.field === 'live_comments', conexao, deps))) tratados++;
+      else sobrou = true;
+    }
+    for (const [lista, fn] of [
+      ['changes', (c) => (ehComentario(c.field) ? tratarComentario(c.value || {}, c.field === 'live_comments', conexao, deps) : false)],
+      ['messaging', (ev) => tratarMensagem(ev, conexao, deps)],
+    ]) {
+      if (!Array.isArray(entry[lista])) continue;
+      sobra[lista] = [];
+      for (const item of entry[lista]) {
+        tinha = true;
+        if (await tentar(() => fn(item))) tratados++;
+        else { sobra[lista].push(item); sobrou = true; }
+      }
+    }
+    if (sobrou || !tinha) resto.push(sobra);
+  }
+  const dados = { ultimoEventoEm: new Date().toISOString(), erro };
+  if (resto.length && mc.webhook.encaminharUrl) {
+    // Untouched events keep Meta's exact bytes and signature.
+    const intacto = !tratados;
+    try {
+      await axios.post(mc.webhook.encaminharUrl, intacto ? corpo : JSON.stringify({ ...payload, entry: resto }), {
+        headers: { 'Content-Type': 'application/json', ...(intacto && assinatura ? { 'X-Hub-Signature-256': assinatura } : {}) },
+        timeout: 20000,
+      });
+      dados.erroEncaminhar = null;
+    } catch (err) {
+      dados.erroEncaminhar = err.response ? `o n8n respondeu ${err.response.status}` : err.message;
+    }
+  }
+  await anotarWebhook(dados);
+}
+
+// Tokens from Instagram Login (IGAA...) last 60 days: renewed every week.
+const RENOVAR_MS = 7 * 24 * 3600 * 1000;
+async function renovarToken() {
+  const { ig } = getMC(store.load());
+  if (process.env.INSTAGRAM_ACCESS_TOKEN || !ig.token || ig.token.startsWith('EAA')) return;
+  const agora = Date.now();
+  if (agora - Date.parse(ig.tokenEm || 0) < RENOVAR_MS || agora - Date.parse(ig.renovacaoEm || 0) < 24 * 3600 * 1000) return;
+  let novo = null;
+  try { novo = (await instagram.client(ig.token).renovar()).access_token; } catch (err) { console.error('[instagram] renovar token:', instagram.erroGraph(err)); }
+  await store.withDb((db) => {
+    const mc = getMC(db);
+    if (mc.ig.token === ig.token) {
+      const em = new Date(agora).toISOString();
+      mc.ig = { ...mc.ig, renovacaoEm: em, ...(novo ? { token: novo, tokenEm: em } : {}) };
+    }
+    db.manychat = mc;
+  });
 }
 
 // ---------------------------------------------------------------- routes
@@ -400,6 +647,8 @@ function lerRegra(body) {
     ativo: body.ativo === 'on',
     canais: canais.length ? canais : ['comentario'],
     modo: ['contem', 'exata', 'qualquer'].includes(body.modo) ? body.modo : 'contem',
+    modoDm: body.modoDm === 'contem' ? 'contem' : 'exata',
+    umaVez: body.umaVez === 'on',
     palavras: lista(body.palavras, 60).slice(0, 40),
     posts: lista(body.posts, 200).slice(0, 30),
     respostasComentario: String(body.respostasComentario || '').split('\n').map((s) => clean(s, 300)).filter(Boolean).slice(0, 10),
@@ -413,9 +662,18 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
   const fullDeps = () => ({ ...deps, baseUrl: baseUrl() });
   const salvar = (fn) => store.withDb((db) => { const mc = getMC(db); fn(mc); db.manychat = mc; });
 
-  app.get('/manychat', requireAdminAuth, async (req, res) => {
-    // First visit: store the default rules so their ids stay stable.
-    if (!store.load().manychat) await salvar(() => {});
+  // Old address (bookmarks, links in the README): same page, same query.
+  app.get('/manychat', (req, res) => {
+    const q = req.originalUrl.indexOf('?');
+    res.redirect('/admin/instagram' + (q === -1 ? '' : req.originalUrl.slice(q)));
+  });
+
+  app.get('/admin/instagram', requireAdminAuth, async (req, res) => {
+    // First visit: store the default rules (so their ids stay stable) and the verify token.
+    const atual = store.load().manychat;
+    if (!atual || !atual.webhook || !atual.webhook.verifyToken) {
+      await salvar((mc) => { if (!mc.webhook.verifyToken) mc.webhook.verifyToken = crypto.randomBytes(18).toString('hex'); });
+    }
     const db = store.load();
     const mc = getMC(db);
     res.render('admin_manychat', {
@@ -426,6 +684,16 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       msg: req.query.msg || null,
       erro: clean(req.query.erro, 300),
       editar: req.query.editar || null,
+      webhook: {
+        url: `${baseUrl()}/api/webhooks/instagram`,
+        verifyToken: mc.webhook.verifyToken,
+        temSegredo: Boolean(segredoApp(mc)),
+        encaminharUrl: mc.webhook.encaminharUrl || '',
+        ligadoEm: mc.webhook.ligadoEm || null,
+        ultimoEventoEm: mc.webhook.ultimoEventoEm || null,
+        erro: mc.webhook.erro || null,
+        erroEncaminhar: mc.webhook.erroEncaminhar || null,
+      },
       ig: {
         conectado: Boolean(tokenAtual(mc)),
         viaEnv: Boolean(process.env.INSTAGRAM_ACCESS_TOKEN),
@@ -441,13 +709,16 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
 
   app.post('/manychat/geral', requireAdminAuth, async (req, res) => {
     await salvar((mc) => { mc.ativo = req.body.ativo === 'on'; mc.responderComentario = req.body.responderComentario === 'on'; });
-    res.redirect('/manychat?msg=salvo');
+    res.redirect('/admin/instagram?msg=salvo');
   });
 
   app.post('/manychat/regras', requireAdminAuth, async (req, res) => {
     const dados = lerRegra(req.body);
-    if (!dados.nome || !dados.mensagem || (dados.modo !== 'qualquer' && !dados.palavras.length)) {
-      return res.redirect('/manychat?msg=regra_incompleta#regras');
+    // The Direct message is optional only in rules that just reply in public.
+    const semResposta = !dados.mensagem && (!dados.respostasComentario.length || dados.canais.some((c) => c !== 'comentario'));
+    const precisaPalavra = dados.modo !== 'qualquer' || dados.canais.includes('dm');
+    if (!dados.nome || semResposta || (precisaPalavra && !dados.palavras.length)) {
+      return res.redirect('/admin/instagram?msg=regra_incompleta#regras');
     }
     const id = clean(req.body.id, 40);
     let erro = null;
@@ -457,7 +728,7 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       else if (mc.regras.length >= MAX_REGRAS) erro = 'limite';
       else mc.regras.push(novaRegra(dados));
     });
-    res.redirect(erro ? '/manychat?msg=limite#regras' : '/manychat?msg=salvo#regras');
+    res.redirect(erro ? '/admin/instagram?msg=limite#regras' : '/admin/instagram?msg=salvo#regras');
   });
 
   app.post('/manychat/regras/:id/:acao', requireAdminAuth, async (req, res) => {
@@ -471,7 +742,7 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       else if (acao === 'descer' && i < mc.regras.length - 1) [mc.regras[i + 1], mc.regras[i]] = [mc.regras[i], mc.regras[i + 1]];
       else if (acao === 'zerar') { mc.regras[i].disparos = 0; mc.regras[i].ultimoDisparo = null; }
     });
-    res.redirect('/manychat?msg=salvo#regras');
+    res.redirect('/admin/instagram?msg=salvo#regras');
   });
 
   app.post('/manychat/restaurar-padrao', requireAdminAuth, async (req, res) => {
@@ -479,12 +750,12 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       const existentes = new Set(mc.regras.map((r) => r.nome));
       REGRAS_PADRAO.filter((r) => !existentes.has(r.nome)).forEach((r) => mc.regras.push(novaRegra(r)));
     });
-    res.redirect('/manychat?msg=salvo#regras');
+    res.redirect('/admin/instagram?msg=salvo#regras');
   });
 
   app.post('/manychat/log/limpar', requireAdminAuth, async (req, res) => {
     await salvar((mc) => { mc.log = []; });
-    res.redirect('/manychat?msg=salvo#log');
+    res.redirect('/admin/instagram?msg=salvo#log');
   });
 
   app.post('/manychat/testar', requireAdminAuth, (req, res) => {
@@ -503,42 +774,94 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
 
   app.post('/manychat/instagram/conectar', requireAdminAuth, async (req, res) => {
     const token = clean(req.body.token, 1000).replace(/\s+/g, '');
-    if (!token) return res.redirect('/manychat?msg=token_vazio#instagram');
+    if (!token) return res.redirect('/admin/instagram?msg=token_vazio#instagram');
     let conta;
     try {
       conta = await conectar(token);
     } catch (err) {
-      return res.redirect('/manychat?msg=token_invalido&erro=' + encodeURIComponent(instagram.erroGraph(err)) + '#instagram');
+      return res.redirect('/admin/instagram?msg=token_invalido&erro=' + encodeURIComponent(instagram.erroGraph(err)) + '#instagram');
     }
     await store.withDb((db) => {
       const mc = getMC(db);
-      mc.ig = { token, ...conta, verificarAuto: true, erro: null };
+      mc.ig = { token, tokenEm: new Date().toISOString(), ...conta, verificarAuto: true, erro: null };
       db.manychat = mc;
     });
     // Answers the comments already on the latest post right away.
     await guardarResumo(await varrer(fullDeps(), { posts: 1, reavaliar: true }));
-    res.redirect('/manychat?msg=conectado#instagram');
+    res.redirect('/admin/instagram?msg=conectado#instagram');
   });
 
   app.post('/manychat/instagram/desconectar', requireAdminAuth, async (req, res) => {
     await salvar((mc) => { mc.ig = {}; });
-    res.redirect('/manychat?msg=salvo#instagram');
+    res.redirect('/admin/instagram?msg=salvo#instagram');
   });
 
   app.post('/manychat/instagram/auto', requireAdminAuth, async (req, res) => {
     await salvar((mc) => { mc.ig = { ...mc.ig, verificarAuto: req.body.verificarAuto === 'on' }; });
-    res.redirect('/manychat?msg=salvo#instagram');
+    res.redirect('/admin/instagram?msg=salvo#instagram');
   });
 
   app.post('/manychat/instagram/varrer', requireAdminAuth, async (req, res) => {
     const posts = req.body.escopo === 'recentes' ? 5 : 1;
     await guardarResumo(await varrer(fullDeps(), { posts, reavaliar: true }));
-    res.redirect('/manychat?msg=varrido#instagram');
+    res.redirect('/admin/instagram?msg=varrido#instagram');
+  });
+
+  // Latest posts for the picker in the rule form.
+  app.get('/admin/instagram/posts', requireAdminAuth, async (req, res) => {
+    try {
+      const { ig, leitura } = await abrirConexao();
+      const posts = await leitura.midias(ig.id, 24);
+      res.json({ posts: posts.map((p) => ({ link: p.permalink, legenda: clean(p.caption, 80), imagem: p.thumbnail_url || p.media_url || '', em: p.timestamp })) });
+    } catch (err) {
+      res.status(502).json({ error: instagram.erroGraph(err) });
+    }
+  });
+
+  // ---- Meta webhook (instant answers, Direct and stories)
+  app.post('/admin/instagram/webhook', requireAdminAuth, async (req, res) => {
+    const segredo = clean(req.body.appSecret, 200);
+    const url = clean(req.body.encaminharUrl, 500);
+    if (url && !/^https?:\/\/\S+$/.test(url)) return res.redirect('/admin/instagram?msg=url_invalida#webhook');
+    // Forwarding to ourselves would loop forever.
+    if (url.includes('/api/webhooks/instagram')) return res.redirect('/admin/instagram?msg=url_invalida#webhook');
+    await salvar((mc) => {
+      mc.webhook = { ...mc.webhook, encaminharUrl: url, erroEncaminhar: null, ...(segredo ? { appSecret: segredo } : {}) };
+    });
+    res.redirect('/admin/instagram?msg=salvo#webhook');
+  });
+
+  app.post('/admin/instagram/webhook/assinar', requireAdminAuth, async (req, res) => {
+    try {
+      const { envio } = await abrirConexao();
+      await envio.assinarWebhook();
+      await anotarWebhook({ ligadoEm: new Date().toISOString(), erro: null });
+      res.redirect('/admin/instagram?msg=webhook_ligado#webhook');
+    } catch (err) {
+      res.redirect('/admin/instagram?msg=webhook_erro&erro=' + encodeURIComponent(instagram.erroGraph(err)) + '#webhook');
+    }
+  });
+
+  app.get('/api/webhooks/instagram', (req, res) => {
+    const { verifyToken } = getMC(store.load()).webhook;
+    if (req.query['hub.mode'] === 'subscribe' && verifyToken && req.query['hub.verify_token'] === verifyToken) {
+      return res.type('text/plain').send(String(req.query['hub.challenge'] || ''));
+    }
+    res.sendStatus(403);
+  });
+
+  app.post('/api/webhooks/instagram', (req, res) => {
+    const assinatura = req.headers['x-hub-signature-256'];
+    if (!assinaturaConfere(segredoApp(getMC(store.load())), req.rawBody, assinatura)) return res.sendStatus(403);
+    res.sendStatus(200); // Meta expects a fast answer; the work goes on after it
+    receberWebhook(req.body || {}, req.rawBody, assinatura, fullDeps())
+      .catch((err) => console.error('[instagram] webhook:', err.message));
   });
 
   // New comments are checked every INSTAGRAM_POLL_SECONDS (default 2 min).
   const intervalo = Math.max(60, Number(process.env.INSTAGRAM_POLL_SECONDS) || 120) * 1000;
   const timer = setInterval(() => {
+    renovarToken().catch((err) => console.error('[instagram] renovar token:', err.message));
     const mc = getMC(store.load());
     if (!mc.ativo || !tokenAtual(mc) || mc.ig.verificarAuto === false) return;
     varrer(fullDeps(), { posts: 3 }).catch((err) => console.error('[manychat] varredura:', err.message));
@@ -563,7 +886,7 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
       media_id: clean(b.media_id, 60),
       permalink: clean(b.permalink, 300),
     };
-    const resultado = await processar(canal, msg, fullDeps());
+    const resultado = await processar(canal, await completarPermalink(msg), fullDeps());
     res.json(resultado);
   });
 
@@ -576,4 +899,4 @@ function registerManychatRoutes(app, { requireAdminAuth, eventInfo, deps }) {
   });
 }
 
-module.exports = { registerManychatRoutes, simular, encontrarRegra, norm, REGRAS_PADRAO, varrer, processar };
+module.exports = { registerManychatRoutes, simular, encontrarRegra, norm, REGRAS_PADRAO, varrer, processar, receberWebhook, renovarToken };

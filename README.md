@@ -75,7 +75,7 @@ Gerador de orçamentos para a agenda do **DJ Dee** ou para uma **Festa Crewolada
 - Status (rascunho, enviado, aprovado, recusado), duplicar e histórico de envios. Contatos do rodapé e textos padrão em "Dados padrão do PDF".
 
 ### Automações do WhatsApp (`/admin/automacoes`)
-O Instagram tem uma automação única, em `/manychat` (abaixo). Esta aba cuida só do WhatsApp (Evolution API):
+O Instagram tem uma automação única, em `/admin/instagram` (abaixo). Esta aba cuida só do WhatsApp (Evolution API):
 
 - **Respostas automáticas** por palavra-chave (ou resposta padrão), com simulador, limite por pessoa e variações com `|||`.
 - **Disparos WhatsApp** para compradores, contatos ou lista colada, com fila, intervalo, janela de horário, limite diário e descadastro **SAIR** (VOLTAR reativa).
@@ -94,14 +94,17 @@ O workflow **"WORKFLOW CREWOLADA"** no n8n tem 4 gatilhos (webhooks):
 - `crewolada-broadcast-painel` — broadcast disparado pelo painel `/admin`.
 - `crewolada-lembrete` — lembretes agendados (texto simples, sem PDF) enviados pelo agendador do app.
 
-## ManyChat do Instagram (`/manychat`)
+## Respostas automáticas do Instagram (`/admin/instagram`)
 
 Respostas automaticas do @festacrewolada por palavra-chave, na mesma estrutura do Metodo Seta (@consorcioparaleigos): o site guarda as automacoes e o n8n conversa com a Graph API do Instagram.
 
-- Painel em `crewolada.com/manychat` (login do admin): liga/desliga, automacoes (palavras-chave, canais, posts especificos, resposta publica com variacoes, mensagem no Direct com ate 3 botoes), simulador e historico.
+- Painel em Comunicação > Instagram (`/admin/instagram`; `/manychat` redireciona para lá): liga/desliga, automacoes (palavras-chave, canais, posts especificos, resposta publica com variacoes, mensagem no Direct com ate 3 botoes), simulador e historico.
 - Ja vem com 5 automacoes da festa: Ingressos, Data e local, Comunidade, Meu ingresso e Contratar. Data, local, preco do lote, ingressos restantes e situacao das vendas saem do evento atual na hora (`{evento}`, `{data}`, `{local}`, `{preco}`, `{link}`, `{situacao}`...).
-- Comentarios e respostas a story: dispara quando o texto **contem** a palavra-chave. Direct: so quando a mensagem **e exatamente** a palavra-chave; o resto segue para o Agente de IA (`/bot`).
-- **Conexao direta (ativa os comentarios sem mexer no n8n):** no painel, cole o token do Instagram do @festacrewolada (ou defina `INSTAGRAM_ACCESS_TOKEN`). Ao conectar, o site responde na hora os comentarios com palavra-chave do ultimo post e depois verifica os 3 ultimos posts a cada 2 min (`INSTAGRAM_POLL_SECONDS`). Primeiro manda o Direct (resposta privada da Meta, ate 7 dias depois do comentario) e so entao responde em publico. Pula comentarios que a conta ja respondeu. Aceita token `IGAA...` (Instagram Login) ou `EAA...` (Facebook/Pagina).
+- Comentarios e respostas a story: dispara quando o texto **contem** a palavra-chave. Direct: por padrao so quando a mensagem **e exatamente** a palavra-chave (da para trocar por "contem" em cada automacao); o resto segue para o Agente de IA (`/bot`).
+- **Qualquer comentario**: a automacao dispara com qualquer texto, em todos os posts ou so nos escolhidos. Palavra-chave tem prioridade sobre ela. Opcao "cada pessoa so uma vez" (30 dias).
+- **Webhook da Meta (resposta na hora, Direct e stories sem n8n):** `https://SEU_BASE_URL/api/webhooks/instagram`, com a assinatura conferida pela chave secreta do app (painel ou `INSTAGRAM_APP_SECRET`). O que nenhuma automacao responde e repassado ao endereco do n8n configurado no painel. Passo a passo na propria pagina.
+- Envio que falha por limite ou instabilidade da Meta e tentado de novo (ate 3 vezes). Token `IGAA...` colado no painel e renovado sozinho toda semana.
+- **Conexao direta (ativa os comentarios sem mexer no n8n):** no painel, cole o token do Instagram do @festacrewolada (ou defina `INSTAGRAM_ACCESS_TOKEN`). Ao conectar, o site responde na hora os comentarios com palavra-chave do ultimo post e depois verifica os 3 ultimos posts e os posts escolhidos nas automacoes a cada 2 min (`INSTAGRAM_POLL_SECONDS`), ate 25 respostas por vez. Primeiro manda o Direct (resposta privada da Meta, ate 7 dias depois do comentario) e so entao responde em publico. Pula comentarios que a conta ja respondeu. Aceita token `IGAA...` (Instagram Login) ou `EAA...` (Facebook/Pagina).
 - n8n (Direct e stories): para cada comentario/Direct/story chame `POST /api/n8n/manychat` (header `X-Callback-Secret`) com `{ tipo, texto, usuario, nome, sender_id, comment_id, media_id }`. Com `match: true` a resposta traz `graph.responderComentario` e `graph.enviarDm` prontos (caminho + corpo) para enviar em `graph.instagram.com`. Sem match no Direct, segue para o agente.
 - O site ignora a propria conta (`INSTAGRAM_USERNAME`), nao responde duas vezes o mesmo comentario e espera 10 min antes de repetir a mesma automacao para a mesma pessoa.
 

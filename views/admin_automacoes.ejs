@@ -65,7 +65,7 @@
 
     <main class="card">
       <h2 style="margin-top:0">Automações do WhatsApp</h2>
-      <p class="hint" style="margin-top:0">As automações do Instagram (comentários, Direct e stories) ficam num lugar só: <a href="/manychat" style="color:var(--accent)">ManyChat do Instagram</a>.</p>
+      <p class="hint" style="margin-top:0">As automações do Instagram (comentários, Direct e stories) ficam num lugar só: <a href="/admin/instagram" style="color:var(--accent)">Comunicação › Instagram</a>.</p>
       <nav class="sub-tabs">
         <% [['inicio','Visão geral'],['regras','Respostas automáticas'],['disparos','Disparos WhatsApp'],['varredura','Sem resposta'],['contatos','Contatos'],['historico','Histórico'],['config','Conexões']].forEach(([k, l]) => { %>
           <a href="/admin/automacoes?aba=<%= k %>" class="<%= aba === k ? 'on' : '' %>"><%= l %></a>

@@ -98,7 +98,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use(['/bot/arquivos', '/admin/bot/arquivos'], express.json({ limit: '12mb' }));
 // The WhatsApp webhook keeps the raw body so it can be forwarded byte-for-byte
 // to n8n (src/automacoes.js).
-app.use(['/api/webhooks/whatsapp', '/api/central/mensagem', '/api/meta/whatsapp'], express.json({
+app.use(['/api/webhooks/whatsapp', '/api/central/mensagem', '/api/meta/whatsapp', '/api/webhooks/instagram'], express.json({
   limit: '5mb',
   verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); },
 }));
@@ -1218,7 +1218,7 @@ app.get('/admin', (req, res) => {
 });
 
 // Pages outside /admin that send the user through the admin login and back.
-const ADMIN_LOGIN_NEXT = ['/downloads', '/contabilidade', '/manychat'];
+const ADMIN_LOGIN_NEXT = ['/downloads', '/contabilidade', '/admin/instagram'];
 
 app.post('/admin/login', (req, res) => {
   const { login, password } = req.body;
@@ -1772,14 +1772,14 @@ registerBotRoutes(app, {
     whatsappLabel: app.locals.contact.whatsappLabel,
   },
 });
-// Instagram auto-replies (comment keyword -> Direct), crewolada.com/manychat.
+// Instagram auto-replies (comment/keyword -> Direct), /admin/instagram.
 let manychatDeps;
 registerManychatRoutes(app, {
   eventInfo,
-  // Not logged in: the login form shows right here and comes back to /manychat.
+  // Not logged in: the login form shows right here and comes back to this page.
   requireAdminAuth: (req, res, next) => (isAdmin(req) ? next() : req.method === 'GET'
-    ? res.render('admin_login', { eventInfo, error: null, next: '/manychat' })
-    : res.redirect('/manychat')),
+    ? res.render('admin_login', { eventInfo, error: null, next: '/admin/instagram' })
+    : res.redirect('/admin/instagram')),
   deps: manychatDeps = {
     salesOpenNow: () => salesOpenNow(),
     opensLabel: (ts) => opensLabelBR(ts),
